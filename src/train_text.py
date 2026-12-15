@@ -1,7 +1,6 @@
 """Compare two routing models on identical ticket indices."""
 
 import math
-import re
 
 import joblib
 import numpy as np
@@ -132,6 +131,14 @@ Rows are actual queues and columns are predictions.
 
 
 def mistakes(tickets, test, predictions, classes, best):
+    # Qualitative annotations for the observed hold-out errors, never model inputs.
+    notes = {
+        "T0514": "The cancellation clause implies a refund without using that word. The later app crash is explicit.",
+        "T0646": "The longer second clause mentions a promised refund and an account, outweighing cold and stale.",
+        "T0091": "A stuck tracker sounds like an app fault. The blank screen reinforces that reading.",
+        "T0756": "The address request uses application instead of app. Wallet and payment both point to a competing queue.",
+        "T0596": "Money has not returned is indirect. Wrong item and forgot the extra side are two strong packing cues.",
+    }
     errors = {}
     for model in sorted(predictions, key=lambda name: name != best):
         for idx, label in zip(test, predictions[model]):
@@ -142,13 +149,8 @@ def mistakes(tickets, test, predictions, classes, best):
     rows = []
     for idx, wrong in list(errors.items())[:5]:
         row = tickets.iloc[idx]
-        clauses = re.split(", also ", row.ticket_text, flags=re.IGNORECASE)
-        cause = (
-            "The extra complaint “"
-            + clauses[1].split(",")[0]
-            + "” competes with the opening intent."
-            if len(clauses) > 1
-            else "Shared vocabulary gives a misleading queue cue."
+        cause = notes.get(
+            row.ticket_id, "Review this changed prediction against both clauses."
         )
         rows.append(
             [row.ticket_id, row.ticket_text, row.category, " / ".join(wrong), cause]
