@@ -5,10 +5,13 @@ from datetime import date
 import joblib
 import numpy as np
 import pandas as pd
+from sklearn.compose import ColumnTransformer
 from sklearn.ensemble import RandomForestClassifier
 from sklearn.inspection import permutation_importance
 from sklearn.linear_model import LogisticRegression
 from sklearn.metrics import (
+    average_precision_score,
+    brier_score_loss,
     confusion_matrix,
     precision_recall_fscore_support,
     roc_auc_score,
@@ -32,8 +35,14 @@ CV = StratifiedKFold(n_splits=5, shuffle=True, random_state=SEED)
 SCORING = "roc_auc"
 
 
-def logistic(ratio=0):
+def logistic(ratio=0, *, columns=None):
+    selectors = (
+        []
+        if columns is None
+        else [ColumnTransformer([("service", "passthrough", columns)])]
+    )
     return make_pipeline(
+        *selectors,
         StandardScaler(),
         LogisticRegression(
             solver="liblinear",
@@ -63,6 +72,23 @@ def fit_candidates(x, y):
         scores[name] = cross_val_score(model, x, y, scoring=SCORING, cv=CV)
         model.fit(x, y)
     baseline = max(scores, key=lambda name: scores[name].mean())
+    # Feature-set tuning is separate from the original, full-matrix baselines.
+    # Compare the same regularisation on a smaller set of operational variables.
+    compact = [
+        "delay_min",
+        "restaurant_rating",
+        "items_count",
+        "customer_tenure_days",
+        *(col for col in x if col.startswith(("payment_mode_", "segment_"))),
+    ]
+    models["Compact logistic"] = logistic(columns=compact)
+    params["Compact logistic"] = (
+        f"liblinear, L2, alpha=5, {len(compact)} service inputs"
+    )
+    scores["Compact logistic"] = cross_val_score(
+        models["Compact logistic"], x, y, scoring=SCORING, cv=CV
+    )
+    models["Compact logistic"].fit(x, y)
     searches = {
         "Tuned forest": GridSearchCV(
             models["Forest"],
@@ -109,6 +135,62 @@ def fit_candidates(x, y):
         winner,
         pd.DataFrame(rows, columns=["search", "tried", "best_params_", "CV AUC"]),
     )
+
+
+def ranking_audit(y, probabilities, winner, models, scores):
+    """Report ranking uncertainty and probability errors after model selection."""
+    prob = probabilities[winner]
+    labels = y.to_numpy()
+    rng = np.random.default_rng(SEED)
+    groups = [np.flatnonzero(labels == c) for c in (0, 1)]
+    samples = []
+    for _ in range(1000):
+        idx = np.concatenate([rng.choice(g, size=len(g), replace=True) for g in groups])
+        samples.append(roc_auc_score(labels[idx], prob[idx]))
+    low, high = np.quantile(samples, [0.025, 0.975])
+    rows = [
+        [name, average_precision_score(y, p), brier_score_loss(y, p)]
+        for name, p in probabilities.items()
+    ]
+    folds = pd.DataFrame(scores, index=range(1, 6)).rename_axis("fold")
+    compact = models["Compact logistic"]
+    names = compact[0].transformers_[0][2]
+    weights = pd.Series(compact[-1].coef_[0], index=names, name="coefficient")
+    weights = weights.sort_values(key=abs, ascending=False)
+    return f"""## What the scores mean for care
+
+### Training-fold ROC AUC
+
+{table(folds.reset_index())}
+
+The compact model tests one feature-set change at the same L2 strength.
+It uses delay, rating, item count, tenure, payment indicators and segment indicators.
+This reduces redundant duration inputs and omits age, geography and calendar fields.
+Its mean advantage over tuned XGBoost is {scores["Compact logistic"].mean() - scores["Tuned XGBoost"].mean():.4f}.
+The compact model leads on {sum(scores["Compact logistic"] > scores["Tuned XGBoost"])} of five folds. Treat a small lead cautiously.
+
+### Test ranking and probability quality
+
+{table(pd.DataFrame(rows, columns=["candidate", "average precision", "Brier score"]))}
+
+Average precision summarises the precision–recall curve. The no-skill reference
+is the positive fraction ({y.mean():.4f}). Brier score is the mean squared probability
+error, where lower is better. Neither measure changed model selection.
+
+The selected model's test ROC AUC has an approximate 95% percentile interval
+of **{low:.4f} to {high:.4f}** from 1,000 stratified bootstrap samples (seed 42).
+Each resample keeps {len(groups[1])} positives and {len(groups[0])} negatives.
+This treats orders as independent and holds the model fixed. Repeated customers,
+model selection and future drift introduce uncertainty outside this interval.
+
+### Compact logistic coefficients
+
+{table(weights.rename_axis("standardised input").reset_index())}
+
+Coefficients describe changes in predicted log odds per training standard deviation,
+conditional on the other inputs. Payment and segment indicators form groups, so
+changing categories switches two indicators. These associations do not imply causation.
+"""
 
 
 def counts(y, prob, threshold):
@@ -247,7 +329,7 @@ def main():
                 ],
             )
         )
-        + "\n\nBoth versions use the 80% training partition. The baseline may retain first place after tuning.",
+        + "\n\nBoth versions use the same 80% training partition. v1 compares the three original full-feature baselines. v2 also considers the compact feature set and both tree searches.",
     )
     prob = probabilities[winner]
     costs = pd.DataFrame(
@@ -308,8 +390,13 @@ ROC AUC compares ranking across thresholds even when negatives dominate.
 The forest grid tests every pair of depth and minimum leaf size.
 RandomizedSearchCV samples ten of 72 boosting configurations with seed 42.
 Both searches refit their best estimator on all training rows.
-The highest mean CV AUC selects **{baseline}** for v1 and **{winner}** across
-all five candidates for v2, before inspecting test performance.
+The highest mean CV AUC selects **{baseline}** for v1 among the original three
+baselines and **{winner}** across all six candidates for v2. The compact candidate
+was added during a later review. Results for the original models had already
+been published. Only the training folds determined the revised winner.
+An independent future cohort would give a stronger estimate of generalisation.
+
+{ranking_audit(truth, probabilities, winner, models, scores)}
 
 ## Operating cost
 
