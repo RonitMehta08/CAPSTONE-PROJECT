@@ -21,7 +21,7 @@ For the conversation above, the agent remembers the order number, looks up a **3
 | 12 policy sections | Quote a source or decline | [Policy retrieval](docs/rag_report.md) |
 | 12 conversation turns · 8 scenarios | Verify memory and tool use | [Agent replay](docs/agent_report.md) |
 
-All reported experiments ran locally using the supplied data generator. The orders, tickets and policies are fictional.
+This version was developed and tested locally through 15 December 2026. The experiments used the supplied data generator. The orders, tickets and policies are fictional.
 
 ## Results summary
 
