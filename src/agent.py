@@ -17,8 +17,14 @@ REFERENCE = re.compile(
     r"\b(?:ORD(?!ERS?\b|ERED\b|ERING\b)[\w-]*|(?i:ord)(?=[-\d_])[\w-]*)\b"
 )
 LATE = re.compile(
-    r"\b(late|lateness|delay\w*|compensat\w*|wait\w*|overdue)\b", re.IGNORECASE
+    r"\b(late|lateness|delay\w*|wait\w*|overdue|hasn't arrived|not arrived|taking forever)\b",
+    re.IGNORECASE,
 )
+COMPENSATION = re.compile(
+    r"\b(compensat\w*|wallet credit|what do i get)\b", re.IGNORECASE
+)
+MONEY = re.compile(r"\b(refunds?|payments?|reversal|money back)\b", re.IGNORECASE)
+DELIVERY = re.compile(r"\b(deliver\w*|food|rider|eta|arriv\w* late)\b", re.IGNORECASE)
 POLICY = re.compile(
     r"\b(policy|rules?|refund|payment|cancel\w*|promo|cash|gold|fee|credit|missing|quality|account|app)\b",
     re.IGNORECASE,
@@ -35,19 +41,25 @@ def perceive(message):
     }
 
 
+def concerns_delay(text):
+    if COMPENSATION.search(text):
+        return True
+    if MONEY.search(text) and not DELIVERY.search(text):
+        return False
+    return bool(LATE.search(text))
+
+
 def reason(request, facts):
     text = request["text"]
     if not text.strip():
         return "Please enter a message so I can help.", None
     if any(not ORDER_ID.fullmatch(value) for value in request["ids"]):
         return "Please use ORD followed by exactly six digits.", None
-    if len(set(request["ids"])) > 1:
-        return "Please send one order ID at a time.", None
-    oid = request["order_id"]
-    if not oid and LATE.search(text):
-        oid = facts.get("order_id", None)
-    if oid:
-        return "order", oid
+    if request["ids"]:
+        return "order", list(dict.fromkeys(request["ids"]))
+    remembered = facts.get("order_id", None)
+    if remembered and concerns_delay(text):
+        return "order", [remembered]
     if re.search(
         r"\b(what did I ask|earlier|previous question)\b", text, re.IGNORECASE
     ):
@@ -68,10 +80,10 @@ def reason(request, facts):
 def run_agent(message, session):
     """Perceive, validate, execute read-only tools and ground the response."""
     request = perceive(message)
-    route, oid = reason(request, session.facts)
+    route, ids = reason(request, session.facts)
     trace = []
     recalled = session.recall(message) if message.strip() else []
-    session.remember(message, request["order_id"] if route == "order" else None)
+    session.remember(message, update_facts=False)
     view = session.history_for_prompt()
 
     def call(tool, thought, **args):
@@ -98,31 +110,35 @@ def run_agent(message, session):
             "invalid": invalid,
         }
 
-    chunks = []
-    facts = session.facts
-    name = facts.get("name", "there")
+    if route not in {"order", "facts", "recall", "welcome", "policy"}:
+        return finish(route, True)
     if route == "order":
-        details = call(
-            get_order_details, "Validate the order before further checks.", order_id=oid
-        )
-        if "error" in details:
-            return finish(
-                f"Sorry, I could not find {oid}. Please check the order ID.", True
+        for oid in ids:
+            details = call(
+                get_order_details,
+                "Validate the order before further checks.",
+                order_id=oid,
             )
-        result = call(
-            check_delay_compensation, "Apply the P01 delay bands.", order_id=oid
-        )
-        call(predict_refund_risk, "Flag possible human follow-up.", order_id=oid)
-        delay, amount = result["delay_min"], result["amount_inr"]
-        timing = (
-            f"a delay of {delay} minutes"
-            if delay >= 0
-            else f"delivery {-delay} minutes early"
-        )
-        summary = f"{oid} shows {timing}. The wallet credit is INR {amount}."
-        if amount:
+            if "error" in details:
+                return finish(
+                    f"Sorry, I could not find {oid}. Please check the order ID.", True
+                )
+
+    session.update_facts(message, request["order_id"])
+    facts = session.facts
+    chunks = []
+    if route == "order":
+        credits = []
+        for oid in ids:
+            result = call(
+                check_delay_compensation, "Apply the P01 delay bands.", order_id=oid
+            )
+            call(predict_refund_risk, "Flag possible human follow-up.", order_id=oid)
+            credits.append(result)
+        summary = describe_credits(credits)
+        if len(credits) == 1 and credits[0]["amount_inr"]:
             summary += " It is added automatically within 24 hours."
-        chunks.append({"id": result["policy_id"], "text": summary})
+        chunks.append({"id": credits[0]["policy_id"], "text": summary})
     elif route in {"recall", "facts", "welcome"}:
         if route == "recall":
             if recalled:
@@ -131,6 +147,7 @@ def run_agent(message, session):
             else:
                 summary = "There are no earlier questions in this session."
         elif route == "welcome":
+            name = facts.get("name", "there")
             summary = f"Hello {name}. How can I help with your order?"
         else:
             summary = (
@@ -138,13 +155,10 @@ def run_agent(message, session):
                 f"Order: {facts.get('order_id', 'unknown')}."
             )
         chunks.append({"id": "MEMORY", "text": summary})
-    elif route != "policy":
-        return finish(route, True)
-
     topical = POLICY.search(message) or (
         request["category"] != "late_delivery"
         and "?" in message
-        and not LATE.search(message)
+        and not concerns_delay(message)
     )
     if route == "policy" or (route == "order" and topical):
         hits = call(
@@ -153,10 +167,12 @@ def run_agent(message, session):
             query=message,
         )["results"]
         if hits[0]["score"] >= MIN_SCORE:
-            if route == "order" and not LATE.search(message):
+            if route == "order" and not concerns_delay(message):
                 chunks = hits + chunks
             else:
                 chunks.extend(hits)
+        elif route == "order" and not concerns_delay(message):
+            chunks = []
     context = {
         "facts": facts,
         "buffer": view,
@@ -164,3 +180,22 @@ def run_agent(message, session):
         "tools": [entry["observation"] for entry in trace],
     }
     return finish(mock_llm(build_prompt(message, chunks, context)))
+
+
+def describe_credits(credits):
+    if len(credits) > 1:
+        rows = [
+            f"{c['order_id']} delay {c['delay_min']} minutes, INR {c['amount_inr']}."
+            for c in credits[:8]
+        ]
+        if len(credits) > 8:
+            rows.append("Additional results are in the tool trace.")
+        return " ".join(rows)
+    item = credits[0]
+    delay = item["delay_min"]
+    timing = (
+        f"a delay of {delay} minutes"
+        if delay >= 0
+        else f"delivery {-delay} minutes early"
+    )
+    return f"{item['order_id']} shows {timing}. The wallet credit is INR {item['amount_inr']}."

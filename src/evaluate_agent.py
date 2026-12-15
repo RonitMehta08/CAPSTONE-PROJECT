@@ -47,8 +47,10 @@ def scenarios():
         if i <= 5:
             observed = result["trace"][1]["observation"]
             match = (
-                observed["delay_min"] == delay
+                tools[:2] == ["get_order_details", "check_delay_compensation"]
+                and observed["delay_min"] == delay
                 and observed["amount_inr"] == amount
+                and f"{delay} minutes" in answer
                 and f"INR {amount}" in answer
                 and answer.endswith("[P01]")
             )
@@ -58,7 +60,11 @@ def scenarios():
                 and result["trace"][0]["observation"].get("error") == "Order not found"
             )
         elif i == 8:
-            match = tools == ["search_policy"] and answer.endswith("[P02]")
+            match = (
+                tools == ["search_policy"]
+                and answer.endswith("[P02]")
+                and "5 to 7 business days" in answer
+            )
         else:
             match = not tools and result["invalid"]
         rows.append(
@@ -102,9 +108,10 @@ def main():
 
 | Condition | Action |
 |---|---|
-| Empty, malformed reference or multiple different IDs | Ask for one valid request, no tools |
-| Explicit ID in any queue, or a delay or compensation follow-up with a saved ID | get_order_details first. Stop immediately on an unknown order. Otherwise check_delay_compensation then predict_refund_risk |
-| Order with a policy term, or a non-delay question routed outside late_delivery | Also search_policy. For delay use P01 first, otherwise prioritise the matching section |
+| Empty or malformed reference | Request a correction without using tools |
+| Explicit IDs in any queue, or a delay or compensation follow-up with a saved ID | Call get_order_details once per distinct ID and stop at the first unknown order. After validation, run check_delay_compensation then predict_refund_risk for each |
+| Order with a policy term, or a non-delay question routed outside late_delivery | Also search_policy. For delivery delays use P01 first. For other policy questions prioritise the matching section or refuse below the cutoff |
+| Waiting for a payment or refund without a delivery issue | Use search_policy without carrying over an unrelated order |
 | Earlier-question request | Retrieve the closest prior user turn as MEMORY |
 | Fact request or greeting | Use remembered details as MEMORY |
 | Other requests | Search the handbook with the raw query, logging the predicted queue. Refuse below the Part D cutoff |
@@ -113,6 +120,8 @@ Classification never vetoes an order lookup. Every trace records the rule,
 tool, arguments and observation. The score can prompt review but cannot change
 the credit. Memory uses the current user message and recent complete messages
 up to 150 words. Recall runs before insertion to prevent a self-match.
+Rejected inputs remain in the transcript and vector history. They cannot
+overwrite verified facts. After a multi-order lookup the last ID is remembered.
 
 ## Fresh sessions and validation
 
