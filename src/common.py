@@ -2,6 +2,8 @@
 
 from pathlib import Path
 
+from tabulate import tabulate
+
 ROOT = Path(__file__).resolve().parents[1]
 RAW = ROOT / "data/raw"
 DATA = ROOT / "data/processed"
@@ -11,8 +13,6 @@ SEED = 42
 
 
 def table(frame, digits=4):
-    from tabulate import tabulate
-
     return tabulate(
         frame.itertuples(index=False, name=None),
         headers=list(frame.columns),
