@@ -163,6 +163,18 @@ Each false alarm costs INR 15 and each missed request INR 120.
 Selecting it on this test set makes the reported operating cost optimistic
 and a fresh time window is needed to estimate future savings.
 
+### Review of the change at the same cutoff
+
+| candidate        |   TN |   FP |   FN |   TP |   precision |   recall |     F1 |   INR |
+|------------------|------|------|------|------|-------------|----------|--------|-------|
+| Tuned XGBoost    |  655 |   60 |   48 |   37 |      0.3814 |   0.4353 | 0.4066 |  6660 |
+| Compact logistic |  658 |   57 |   51 |   34 |      0.3736 |   0.4000 | 0.3864 |  6975 |
+
+The previous v2 used tuned XGBoost. The table above applies the selected
+cutoff to both models for reporting only. The compact model generates fewer
+false alarms but misses more requests. Ranking by training-fold ROC AUC
+does not guarantee lower cost at a particular operating point.
+
 ## Regularisation and interpretation
 
 At alpha 5 with liblinear on standardised inputs, L2 has 0 exact zeros

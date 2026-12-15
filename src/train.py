@@ -337,6 +337,13 @@ def main():
     )
     costs["INR"] = 15 * costs.FP + 120 * costs.FN
     threshold = costs.loc[costs.INR.idxmin(), "threshold"]
+    comparison = pd.DataFrame(
+        [
+            {"candidate": name, **counts(truth, probabilities[name], threshold)}
+            for name in ("Tuned XGBoost", "Compact logistic")
+        ]
+    )
+    comparison["INR"] = 15 * comparison.FP + 120 * comparison.FN
     split = pd.DataFrame(
         [
             {
@@ -406,6 +413,15 @@ Each false alarm costs INR 15 and each missed request INR 120.
 **RISK_THRESHOLD = {threshold:g}** minimises cost among these four cutoffs.
 Selecting it on this test set makes the reported operating cost optimistic
 and a fresh time window is needed to estimate future savings.
+
+### Review of the change at the same cutoff
+
+{table(comparison)}
+
+The previous v2 used tuned XGBoost. The table above applies the selected
+cutoff to both models for reporting only. The compact model generates fewer
+false alarms but misses more requests. Ranking by training-fold ROC AUC
+does not guarantee lower cost at a particular operating point.
 
 {interpret(models["Forest"], x, y, test, truth)}
 
