@@ -21,8 +21,10 @@ from src.text import STEMMER, clean_text, network, preprocess, tfidf_manual
 
 def describe(texts):
     corpus = [preprocess(t) for t in texts]
+    # Keep original examples intact without publishing clickable dummy URLs.
+    examples = texts[~texts.str.contains("https?://", case=False)].head(5)
     samples = pd.DataFrame(
-        {"original": texts[:5], "clean": [" ".join(clean_text(t)) for t in texts[:5]]}
+        {"original": examples, "clean": [" ".join(clean_text(t)) for t in examples]}
     )
     rows = []
     for vectorizer in (CountVectorizer, TfidfVectorizer):
@@ -154,7 +156,13 @@ def mistakes(tickets, test, predictions, classes, best):
             row.ticket_id, "Review this changed prediction against both clauses."
         )
         rows.append(
-            [row.ticket_id, row.ticket_text, row.category, " / ".join(wrong), cause]
+            [
+                row.ticket_id,
+                "`" + row.ticket_text + "`",
+                row.category,
+                " / ".join(wrong),
+                cause,
+            ]
         )
     return table(
         pd.DataFrame(
