@@ -12,7 +12,7 @@
 
 One order leads to three separate decisions. The ticket router assigns a queue. A risk model estimates whether the customer will request a refund. The handbook determines the credit.
 
-For the conversation above, the agent remembers the order number, looks up a **30-minute promise** and a **134-minute delivery**, and applies P01. The model also reports **84.89%** refund risk. That score sends the order for review. Changing the score cannot change the INR 100 credit.
+For the conversation above, the agent remembers the order number, looks up a **30-minute promise** and a **134-minute delivery**, and applies P01. The model estimates **96.86%** refund risk and flags the order for review. Changing the score cannot change the INR 100 credit. The fitted model's calculation appears in `docs/monitoring.md`.
 
 | Population | Task | Evidence |
 |---|---|---|
@@ -27,14 +27,16 @@ This is an AI-assisted reference implementation built with OpenAI Codex from the
 
 ### Refund risk · 800 test orders
 
-Tuned XGBoost won on mean five-fold training ROC AUC, **0.7739 ± 0.0297**. The operating point changes which orders enter the queue.
+**Compact logistic regression** led six candidates on mean five-fold training ROC AUC, **0.7772 ± 0.0270**. It uses 11 inputs covering delay, restaurant rating, item count, tenure, payment and customer segment.
 
 | Cutoff | Test ROC AUC | Precision | Recall | F1 | False alarms | Missed refunds | Cost |
 |---|---:|---:|---:|---:|---:|---:|---:|
-| 0.50 | 0.7974 | 0.9474 | 0.2118 | 0.3462 | 1 | 67 | INR 8,055 |
-| **0.20** | **0.7974** | **0.3814** | **0.4353** | **0.4066** | **60** | **48** | **INR 6,660** |
+| 0.50 | 0.7930 | 0.9000 | 0.2118 | 0.3429 | 2 | 67 | INR 8,070 |
+| **0.20** | **0.7930** | **0.3736** | **0.4000** | **0.3864** | **57** | **51** | **INR 6,975** |
 
-At INR 120 per miss and INR 15 per false alarm, catching 19 additional requests justifies 59 additional false alarms under this cost model. The difference is **INR 1,395** on this test split. Real savings would depend on whether outreach prevents a refund.
+Lowering the cutoff catches 16 additional requests and raises 55 additional false alarms. At INR 120 per miss and INR 15 per false alarm, estimated cost falls by **INR 1,095**. Real savings depend on whether outreach prevents a refund.
+
+**How strong is the evidence?** The approximate 95% bootstrap interval for the selected model's test ROC AUC is 0.7421–0.8424. Tuned XGBoost scored 0.7739 in cross-validation and 0.7974 on the test set. The compact model led on three of five training folds and improved test average precision from 0.4750 to 0.4812. Its test recall at 0.20 fell from 43.53% to 40.00%. The small differences warrant another validation period. The training folds determined model selection.
 
 ### Ticket routing · 180 test tickets
 
@@ -43,7 +45,7 @@ At INR 120 per miss and INR 15 per false alarm, catching 19 additional requests 
 | TF-IDF + logistic regression | 0.9500 | Sparse baseline |
 | **MiniLM + PyTorch MLP** | **0.9779** | Agent and `/triage` |
 
-All four neural errors involved a second complaint. A useful next evaluation would hold out entire complaint templates and score the primary and secondary issues separately.
+The training data contained the same cleaned wording as 105 of the 180 test tickets. All four neural errors occurred among the 39 tickets with a second complaint. A useful next evaluation would hold out entire complaint templates and score primary and secondary issues separately.
 
 ### Policy retrieval · 12 questions
 
@@ -102,7 +104,7 @@ Open the local `/docs` interface on port 8765. Use one worker so subsequent mess
 
 | Method | Route | Input | Response |
 |---|---|---|---|
-| GET | `/health` | None | Status and active risk version |
+| GET | `/health` | None | Status, risk version and traffic alerts |
 | POST | `/predict-risk` | A cleaned order without the target | Probability, cutoff and review flag |
 | POST | `/triage` | `{"text":"My order is late"}` | Queue and confidence |
 | POST | `/ask` | `{"session_id":"demo","message":"ORD000266 was late"}` | Answer and tool trace |
@@ -122,6 +124,7 @@ python -m src.train
 python -m src.train_text
 python -m src.evaluate_rag
 python -m src.evaluate_agent
+python -m src.monitor
 python -m src.api_log
 python -m src.verify
 ~~~
@@ -137,7 +140,7 @@ Generation uses seed 2604. Splits, model fitting and tuning use seed 42. The ris
 | C · Language | `src/text.py`, `embeddings.py`, `train_text.py` | `docs/text_report.md` |
 | D · Retrieval | `src/rag.py`, `llm.py`, `evaluate_rag.py`, `prompts/system_prompt.md` | `docs/rag_report.md` |
 | E · Conversations | `src/tools.py`, `memory.py`, `agent.py`, `evaluate_agent.py` | `docs/agent_report.md` |
-| F · Serving | `app.py`, `src/api_log.py`, `tests/test_copilot.py` | `docs/api_log.md`, `docs/test_run.md` |
+| F · Serving | `app.py`, `src/monitor.py`, `src/api_log.py`, `tests/test_copilot.py` | `docs/api_log.md`, `docs/monitoring.md`, `docs/test_run.md` |
 
 `data/raw/` holds the three generator outputs. `data/processed/` contains derived tables and the vector store. `models/` holds fitted artefacts. `notebooks/` is optional and empty.
 
@@ -147,9 +150,9 @@ Generation uses seed 2604. Splits, model fitting and tuning use seed 42. The ris
 
 **Population.** The generator produces 4,080 rows with 80 exact duplicates. Among 4,000 distinct orders, 427 requested a refund (10.675%). Orders span January through June 2026. The ticket templates and handbook are synthetic. Ticket-to-order assignments are random, so the agent uses explicit customer references.
 
-**Performance.** Version 2 achieved ROC AUC 0.7974 and F1 0.4066 at 0.20. Of 97 flagged test orders, 37 requested refunds. The remaining 48 requests were missed. Scores are estimates without a separate calibration study.
+**Performance.** Version 2 achieved ROC AUC 0.7930 and F1 0.3864 at 0.20. Of 91 flagged test orders, 34 requested refunds. The remaining 51 requests were missed. The Brier score was 0.0731. Treat individual probabilities as estimates pending a separate calibration study.
 
-**Fairness.** The test split contains 67 positive Metro cases and 18 positive Tier-2 cases. Absolute gaps were 5.98 percentage points for flagged share, 8.21 for recall, 8.44 for precision and 5.61 for false positive rate. All exceed the proposed five-point review threshold. One additional Tier-2 hit alone moves recall by 5.56 points. Collect more outcomes before drawing conclusions.
+**Fairness.** The test split contains 67 positive Metro cases and 18 positive Tier-2 cases. Absolute gaps were 3.89 percentage points for flagged share, 5.64 for recall, 5.47 for precision and 3.58 for false positive rate. Recall and precision exceed the proposed five-point review threshold. One additional Tier-2 hit alone moves recall by 5.56 points. Collect more outcomes before drawing conclusions.
 
 **Limitations.** Imputation and clustering use the full population. Repeat customers can appear in both partitions. Test data informed the operating cutoff and routing choice. A future validation should separate time periods and check unseen customers. Policy search can confidently return the wrong section. The local demo has no authentication or durable session storage. Use fictional inputs only.
 
@@ -157,13 +160,14 @@ Generation uses seed 2604. Splits, model fitting and tuning use seed 42. The ris
 
 ## Monitoring and retraining
 
-These are proposed operating rules. Compare complete weekly windows to the training reference, allowing time for refund labels to mature.
+The local service checks complete windows of 100 successful calls per endpoint. Two consecutive breaches activate an alert in `/health`. The monitor resets on restart. Refund rates and tier recall require later labels and remain proposed offline checks.
 
 | Signal | Trigger | Response |
 |---|---|---|
 | Refund rate | More than 2 percentage points from 10.6875% for two consecutive weeks | Check label delays, then retrain the risk model on mature orders |
-| Delivery delay | Weekly 90th percentile shifts by over 10 minutes for two weeks | Audit ETA capture and refit risk features on the new period |
-| Ticket mix | Any queue moves over 8 percentage points from its training share for two weeks | Label a fresh sample and retrain the router |
+| Delivery delay | 90th percentile shifts by over 10 minutes from 28 minutes for two windows | Audit ETA capture and refit risk features on the new period |
+| Flag share | Absolute change above 8 points from 11.469% for two windows | Check the feature pipeline and retrain after confirming drift on mature outcomes |
+| Ticket mix | Largest shift from training queue shares exceeds 8 percentage points for two windows | Label a fresh sample and retrain the router |
 | Tier recall | Gap above 5 points with at least 100 positives per group | Test reweighting and compare group errors before release |
 | Policy coverage | Any handbook edit or a new failure on the P01 and P02 checks | Rebuild the index and rerun the citation and refusal tests |
 
@@ -183,10 +187,10 @@ The same code run on changed orders can produce different medians, cluster assig
 | Missing data and outliers handled | Met | `docs/data_audit.md` records the fills and 410 retained flags |
 | Bias evaluated on all specified groups | Met | Both city tiers appear in `docs/modelling_report.md`. The gaps still need investigation |
 | Stability under cross-validation | Met | Five-fold means, deviations and training gaps in `docs/modelling_report.md` |
-| Explainability | Met | Forest permutation analysis in `docs/modelling_report.md` and explicit credit rules in `docs/agent_report.md`. Individual risk scores lack local explanations |
+| Explainability | Met | `docs/monitoring.md` reconstructs a score from model coefficients. `docs/modelling_report.md` compares forest importance measures |
 | Privacy | Met | Synthetic records only, local inference and no customer data required |
 | Human oversight for high-risk decisions | Met | Model card and P12 reserve rejection review for a person |
-| Continuous monitoring | Not met | Triggers are defined above. No continuous monitoring service runs in this local exercise |
+| Continuous monitoring | Met for local traffic | `docs/monitoring.md` shows the live checks and a replay. Outcome monitoring requires mature labels |
 
 ## Versions used
 
