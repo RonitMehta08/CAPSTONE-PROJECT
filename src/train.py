@@ -5,6 +5,7 @@ from datetime import date
 import joblib
 import numpy as np
 import pandas as pd
+from sklearn.base import clone
 from sklearn.compose import ColumnTransformer
 from sklearn.ensemble import RandomForestClassifier
 from sklearn.inspection import permutation_importance
@@ -30,6 +31,7 @@ from xgboost import XGBClassifier
 
 from src.common import DATA, DOCS, MODELS, SEED, report, table
 from src.risk import design_matrix
+from src.risk_search import NAME as SERVICE, fit_service
 
 CV = StratifiedKFold(n_splits=5, shuffle=True, random_state=SEED)
 SCORING = "roc_auc"
@@ -54,7 +56,7 @@ def logistic(ratio=0, *, columns=None):
     )
 
 
-def fit_candidates(x, y):
+def fit_candidates(x, y, groups):
     models = {
         "Logistic": logistic(),
         "Forest": RandomForestClassifier(
@@ -89,6 +91,9 @@ def fit_candidates(x, y):
         models["Compact logistic"], x, y, scoring=SCORING, cv=CV
     )
     models["Compact logistic"].fit(x, y)
+    models[SERVICE], scores[SERVICE], params[SERVICE] = fit_service(
+        x, y, groups, CV, clone(models["Compact logistic"])
+    )
     searches = {
         "Tuned forest": GridSearchCV(
             models["Forest"],
@@ -153,9 +158,9 @@ def ranking_audit(y, probabilities, winner, models, scores):
         for name, p in probabilities.items()
     ]
     folds = pd.DataFrame(scores, index=range(1, 6)).rename_axis("fold")
-    compact = models["Compact logistic"]
-    names = compact[0].transformers_[0][2]
-    weights = pd.Series(compact[-1].coef_[0], index=names, name="coefficient")
+    service = models[SERVICE]
+    names = service["features"].get_feature_names_out()
+    weights = pd.Series(service[-1].coef_[0], index=names, name="coefficient")
     weights = weights.sort_values(key=abs, ascending=False)
     return f"""## What the scores mean for care
 
@@ -163,11 +168,14 @@ def ranking_audit(y, probabilities, winner, models, scores):
 
 {table(folds.reset_index())}
 
-The compact model tests one feature-set change at the same L2 strength.
-It uses delay, rating, item count, tenure, payment indicators and segment indicators.
-This reduces redundant duration inputs and omits age, geography and calendar fields.
-Its mean advantage over tuned XGBoost is {scores["Compact logistic"].mean() - scores["Tuned XGBoost"].mean():.4f}.
-The compact model leads on {sum(scores["Compact logistic"] > scores["Tuned XGBoost"])} of five folds. Treat a small lead cautiously.
+The previous compact model used signed delay, rating, item count, tenure, payment
+indicators and segment indicators. The new search allows late-only minutes,
+a large-basket indicator and different penalties on segment effects.
+The service model's mean advantage over compact logistic is
+{scores[SERVICE].mean() - scores["Compact logistic"].mean():.4f}.
+It leads on {sum(scores[SERVICE] > scores["Compact logistic"])} of five folds.
+The separate customer-disjoint check in risk_validation.md repeats the full
+logistic search inside each outer fold to assess sensitivity to selection.
 
 ### Test ranking and probability quality
 
@@ -183,13 +191,16 @@ Each resample keeps {len(groups[1])} positives and {len(groups[0])} negatives.
 This treats orders as independent and holds the model fixed. Repeated customers,
 model selection and future drift introduce uncertainty outside this interval.
 
-### Compact logistic coefficients
+### Service logistic coefficients
 
 {table(weights.rename_axis("standardised input").reset_index())}
 
-Coefficients describe changes in predicted log odds per training standard deviation,
-conditional on the other inputs. Payment and segment indicators form groups, so
-changing categories switches two indicators. These associations do not imply causation.
+Coefficients describe changes in weighted log odds per transformed unit.
+After standardisation each segment column is multiplied by {service["features"].transformer_weights["segment"]}.
+Changing segments switches two indicators. The positive class has weight
+{service[-1].class_weight[1]}, so its probability output is a weighted score for
+triage and can overstate the actual chance of a refund. A higher recall can
+come with more false alarms and higher Brier error.
 """
 
 
@@ -282,7 +293,10 @@ def main():
         test_size=0.2,
         random_state=SEED,
     )
-    models, scores, params, baseline, winner, tuning = fit_candidates(x, y)
+    models, scores, params, baseline, winner, tuning = fit_candidates(
+        x, y, orders.loc[x.index, "customer_id"]
+    )
+    print("Locked CV winner", winner, scores[winner].mean(), params[winner], flush=True)
     metrics, probabilities = {}, {}
     for name, model in models.items():
         prob = probabilities[name] = model.predict_proba(test)[:, 1]
@@ -329,7 +343,7 @@ def main():
                 ],
             )
         )
-        + "\n\nBoth versions use the same 80% training partition. v1 compares the three original full-feature baselines. v2 also considers the compact feature set and both tree searches.",
+        + "\n\nBoth versions use the same 80% training partition. v1 compares the three original full-feature baselines. v2 also considers compact logistic, the service logistic search and both tree searches.",
     )
     prob = probabilities[winner]
     costs = pd.DataFrame(
@@ -340,7 +354,7 @@ def main():
     comparison = pd.DataFrame(
         [
             {"candidate": name, **counts(truth, probabilities[name], threshold)}
-            for name in ("Tuned XGBoost", "Compact logistic")
+            for name in ("Tuned XGBoost", "Compact logistic", SERVICE)
         ]
     )
     comparison["INR"] = 15 * comparison.FP + 120 * comparison.FN
@@ -398,9 +412,10 @@ The forest grid tests every pair of depth and minimum leaf size.
 RandomizedSearchCV samples ten of 72 boosting configurations with seed 42.
 Both searches refit their best estimator on all training rows.
 The highest mean CV AUC selects **{baseline}** for v1 among the original three
-baselines and **{winner}** across all six candidates for v2. The compact candidate
-was added during a later review. Results for the original models had already
-been published. Only the training folds determined the revised winner.
+baselines and **{winner}** across all seven candidates for v2. The service
+logistic search used {params[SERVICE]}. See risk_validation.md for all
+training-only combinations. The first six models had already been published.
+Only the training folds determined the revised winner.
 An independent future cohort would give a stronger estimate of generalisation.
 
 {ranking_audit(truth, probabilities, winner, models, scores)}
@@ -418,10 +433,9 @@ and a fresh time window is needed to estimate future savings.
 
 {table(comparison)}
 
-The previous v2 used tuned XGBoost. The table above applies the selected
-cutoff to both models for reporting only. The compact model generates fewer
-false alarms but misses more requests. Ranking by training-fold ROC AUC
-does not guarantee lower cost at a particular operating point.
+The previous v2 used compact logistic regression at 0.20. This table applies
+the new cutoff to all three models for reporting only. Ranking by training-fold
+ROC AUC does not guarantee lower cost at a particular operating point.
 
 {interpret(models["Forest"], x, y, test, truth)}
 
