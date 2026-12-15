@@ -71,6 +71,7 @@ def predict_refund_risk(order_id):
     prob = predict_one(row)
     return {
         "probability": prob,
+        "score_type": "class_weighted",
         "threshold": RISK_THRESHOLD,
         "flagged": prob >= RISK_THRESHOLD,
     }

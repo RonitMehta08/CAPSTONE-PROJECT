@@ -140,16 +140,17 @@ and provides no independent performance estimate.
 
 ## Why ORD000266 enters the review queue
 
-The fitted intercept is {parts["intercept"]:.6f}. Each entry below is a standardised
-input times its logistic coefficient. Payment and segment contributions sum
-all their one-hot terms.
+The fitted intercept is {parts["intercept"]:.6f}. Each entry below is a transformed
+input times its logistic coefficient. The segment contribution sums all three
+one-hot terms after standardisation and shrinkage.
 
 {table(pd.DataFrame(terms.items(), columns=["input", "change in log odds"]), 6)}
 
-The intercept plus the unrounded terms gives {logit:.6f} log odds.
-Applying the logistic function gives **{score:.4%}**, identical to predict_one
-within 1e-12. Positive terms increase estimated risk relative to the training
-centre. These are model associations. The 104-minute delay independently
+The intercept plus the unrounded terms gives {logit:.6f} weighted log odds.
+Applying the logistic function gives a **{score:.6f}** score, identical to predict_one
+within 1e-12. Positive terms raise the score relative to the training centre.
+The model gives refund cases double weight. The result ranks orders for review
+and may overstate the real refund frequency. The 104-minute delay independently
 qualifies for INR 100 under P01.
 """,
     )

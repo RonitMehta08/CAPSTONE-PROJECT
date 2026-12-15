@@ -80,12 +80,14 @@ def health():
 
 @app.post("/predict-risk")
 def risk(order: Order):
+    """Return v2's class-weighted probability for triage. It is uncalibrated."""
     score = predict_one(order.model_dump(mode="json"))
     monitor.order(
         order.actual_delivery_min - order.promised_eta_min, score >= RISK_THRESHOLD
     )
     return {
         "probability": score,
+        "score_type": "class_weighted",
         "threshold": RISK_THRESHOLD,
         "flagged": score >= RISK_THRESHOLD,
     }

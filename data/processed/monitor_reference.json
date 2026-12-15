@@ -1,6 +1,6 @@
 {
   "delay_p90_min": 28.0,
-  "flag_share": 0.1146875,
+  "flag_share": 0.275,
   "max_queue_shift": 0,
   "queue_shares": {
     "app_or_account": 0.16666666666666666,

@@ -6,19 +6,19 @@ Started in the project environment with one worker.
 python -m uvicorn app:app --host 127.0.0.1 --port 8765
 ~~~
 
-GET /health returned HTTP 200 in 1568.830 ms with `{"status": "ok", "model_version": "v2", "monitor": {"window_size": 100, "completed": {"risk": 0, "triage": 0}, "latest": {}, "alerts": []}}`.
+GET /health returned HTTP 200 in 1042.967 ms with `{"status": "ok", "model_version": "v2", "monitor": {"window_size": 100, "completed": {"risk": 0, "triage": 0}, "latest": {}, "alerts": []}}`.
 POST timings include a fresh loopback connection and JSON decoding.
 
 ## Batch versus real time
 
 | mode                  |   orders |    total ms |   mean ms/order |
 |-----------------------|----------|-------------|-----------------|
-| 100 predict_one calls |      100 | 1013.073000 |       10.130730 |
-| 1 predict_batch call  |     4000 |   43.799600 |        0.010950 |
+| 100 predict_one calls |      100 | 1649.170600 |       16.491706 |
+| 1 predict_batch call  |     4000 |   49.004100 |        0.012251 |
 
 One warm-up before timing. The single-call mean divides the total by 100.
 Batch includes CSV input and output. The largest in-memory absolute difference
-on the same first 100 orders was 2.22e-16. All written values agreed within 1e-6.
+on the same first 100 orders was 1.11e-16. All written values agreed within 1e-6.
 
 - Use one prediction for a live chat about a completed delivery.
 - The order is available immediately and staff see the review flag alongside P01.
@@ -28,7 +28,7 @@ on the same first 100 orders was 2.22e-16. All written values agreed within 1e-6
 
 ## POST /predict-risk
 
-### Call 1 · HTTP 200 · 89.622 ms
+### Call 1 · HTTP 200 · 97.237 ms
 
 Request
 
@@ -62,13 +62,14 @@ Response
 
 ~~~json
 {
-  "probability": 0.24308662862439068,
+  "probability": 0.38462058045551,
+  "score_type": "class_weighted",
   "threshold": 0.2,
   "flagged": true
 }
 ~~~
 
-### Call 2 · HTTP 200 · 17.897 ms
+### Call 2 · HTTP 200 · 28.963 ms
 
 Request
 
@@ -102,13 +103,14 @@ Response
 
 ~~~json
 {
-  "probability": 0.05616299048765266,
+  "probability": 0.09862004120922316,
+  "score_type": "class_weighted",
   "threshold": 0.2,
   "flagged": false
 }
 ~~~
 
-### Call 3 · HTTP 422 · 12.371 ms
+### Call 3 · HTTP 422 · 1.883 ms
 
 Request
 
@@ -161,7 +163,7 @@ Response
 
 ## POST /triage
 
-### Call 1 · HTTP 200 · 31.066 ms
+### Call 1 · HTTP 200 · 16.814 ms
 
 Request
 
@@ -180,7 +182,7 @@ Response
 }
 ~~~
 
-### Call 2 · HTTP 200 · 11.671 ms
+### Call 2 · HTTP 200 · 9.160 ms
 
 Request
 
@@ -199,7 +201,7 @@ Response
 }
 ~~~
 
-### Call 3 · HTTP 422 · 3.992 ms
+### Call 3 · HTTP 422 · 1.579 ms
 
 Request
 
@@ -232,7 +234,7 @@ Response
 
 ## POST /ask
 
-### Call 1 · HTTP 200 · 51.914 ms
+### Call 1 · HTTP 200 · 48.495 ms
 
 Request
 
@@ -286,7 +288,8 @@ Response
         "order_id": "ORD000266"
       },
       "observation": {
-        "probability": 0.9685956117781271,
+        "probability": 0.9913891908439296,
+        "score_type": "class_weighted",
         "threshold": 0.2,
         "flagged": true
       }
@@ -295,7 +298,7 @@ Response
 }
 ~~~
 
-### Call 2 · HTTP 200 · 64.444 ms
+### Call 2 · HTTP 200 · 49.977 ms
 
 Request
 
@@ -349,7 +352,8 @@ Response
         "order_id": "ORD000266"
       },
       "observation": {
-        "probability": 0.9685956117781271,
+        "probability": 0.9913891908439296,
+        "score_type": "class_weighted",
         "threshold": 0.2,
         "flagged": true
       }
@@ -358,7 +362,7 @@ Response
 }
 ~~~
 
-### Call 3 · HTTP 422 · 26.603 ms
+### Call 3 · HTTP 422 · 36.563 ms
 
 Request
 
