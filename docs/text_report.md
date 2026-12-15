@@ -69,17 +69,31 @@ Route with **MLP** for the highest observed macro-F1 (ties favour TF-IDF for lat
 This choice uses the test set as required, so its performance needs independent
 confirmation. Template reuse across the split may flatter both systems.
 
+## Does the test set contain familiar wording?
+
+| test slice       |   tickets |   TF-IDF errors |   MLP errors |
+|------------------|-----------|-----------------|--------------|
+| Seen wording     |       105 |               0 |            0 |
+| Unseen wording   |        75 |               9 |            4 |
+| Second complaint |        39 |               9 |            4 |
+| Single complaint |       141 |               0 |            0 |
+
+The first pair compares lightly cleaned test strings with the training strings.
+Different item names can still share a template. The second pair checks for the
+generator's extra complaint marker before cleaning. Each pair covers the same
+180 tickets. These are reporting slices only and the router receives the full text.
+
 ## TF-IDF
 
 | class                 |   precision |   recall |   f1-score |   support |
 |-----------------------|-------------|----------|------------|-----------|
-| app_or_account        |      0.9032 |   0.9333 |     0.9180 |   30.0000 |
-| food_quality          |      1.0000 |   0.9333 |     0.9655 |   30.0000 |
-| late_delivery         |      0.9355 |   0.9667 |     0.9508 |   30.0000 |
-| payment_failure       |      0.9375 |   1.0000 |     0.9677 |   30.0000 |
-| refund_status         |      1.0000 |   0.9000 |     0.9474 |   30.0000 |
-| wrong_or_missing_item |      0.9355 |   0.9667 |     0.9508 |   30.0000 |
-| macro avg             |      0.9519 |   0.9500 |     0.9500 |  180.0000 |
+| app_or_account        |      0.9032 |   0.9333 |     0.9180 |        30 |
+| food_quality          |      1.0000 |   0.9333 |     0.9655 |        30 |
+| late_delivery         |      0.9355 |   0.9667 |     0.9508 |        30 |
+| payment_failure       |      0.9375 |   1.0000 |     0.9677 |        30 |
+| refund_status         |      1.0000 |   0.9000 |     0.9474 |        30 |
+| wrong_or_missing_item |      0.9355 |   0.9667 |     0.9508 |        30 |
+| macro avg             |      0.9519 |   0.9500 |     0.9500 |       180 |
 
 Rows are actual queues and columns are predictions.
 
@@ -91,17 +105,18 @@ Rows are actual queues and columns are predictions.
 | payment_failure       |                0 |              0 |               0 |                30 |               0 |                       0 |
 | refund_status         |                1 |              0 |               0 |                 1 |              27 |                       1 |
 | wrong_or_missing_item |                0 |              0 |               1 |                 0 |               0 |                      29 |
+
 ## MLP
 
 | class                 |   precision |   recall |   f1-score |   support |
 |-----------------------|-------------|----------|------------|-----------|
-| app_or_account        |      0.9355 |   0.9667 |     0.9508 |   30.0000 |
-| food_quality          |      1.0000 |   0.9667 |     0.9831 |   30.0000 |
-| late_delivery         |      1.0000 |   0.9667 |     0.9831 |   30.0000 |
-| payment_failure       |      0.9677 |   1.0000 |     0.9836 |   30.0000 |
-| refund_status         |      0.9667 |   0.9667 |     0.9667 |   30.0000 |
-| wrong_or_missing_item |      1.0000 |   1.0000 |     1.0000 |   30.0000 |
-| macro avg             |      0.9783 |   0.9778 |     0.9779 |  180.0000 |
+| app_or_account        |      0.9355 |   0.9667 |     0.9508 |        30 |
+| food_quality          |      1.0000 |   0.9667 |     0.9831 |        30 |
+| late_delivery         |      1.0000 |   0.9667 |     0.9831 |        30 |
+| payment_failure       |      0.9677 |   1.0000 |     0.9836 |        30 |
+| refund_status         |      0.9667 |   0.9667 |     0.9667 |        30 |
+| wrong_or_missing_item |      1.0000 |   1.0000 |     1.0000 |        30 |
+| macro avg             |      0.9783 |   0.9778 |     0.9779 |       180 |
 
 Rows are actual queues and columns are predictions.
 

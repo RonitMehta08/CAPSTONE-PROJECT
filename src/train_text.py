@@ -116,6 +116,7 @@ def evaluation(name, truth, pred, classes):
         truth, pred, target_names=classes, output_dict=True, zero_division=0
     )
     frame = pd.DataFrame(stats).T.loc[[*classes, "macro avg"]]
+    frame["support"] = frame["support"].astype(int)
     cm = pd.DataFrame(confusion_matrix(truth, pred), index=classes, columns=classes)
     return (
         frame["f1-score"],
@@ -158,6 +159,39 @@ def mistakes(tickets, test, predictions, classes, best):
     return table(
         pd.DataFrame(
             rows, columns=["ID", "ticket", "true", "wrong predictions", "likely cause"]
+        )
+    )
+
+
+def audit_overlap(texts, train, test, labels, predictions):
+    """Characterise repeated templates without modifying the required split."""
+    normalised = texts.map(lambda s: " ".join(clean_text(s)))
+    seen = normalised.iloc[test].isin(set(normalised.iloc[train])).to_numpy()
+    mixed = (
+        texts.iloc[test]
+        .str.contains(", also ", case=False, regex=False)
+        .to_numpy(dtype=bool)
+    )
+    rows = []
+    for name, mask in [
+        ("Seen wording", seen),
+        ("Unseen wording", ~seen),
+        ("Second complaint", mixed),
+        ("Single complaint", ~mixed),
+    ]:
+        rows.append(
+            [
+                name,
+                int(mask.sum()),
+                *[
+                    int((pred[mask] != labels[test][mask]).sum())
+                    for pred in predictions.values()
+                ],
+            ]
+        )
+    return table(
+        pd.DataFrame(
+            rows, columns=["test slice", "tickets", "TF-IDF errors", "MLP errors"]
         )
     )
 
@@ -208,7 +242,16 @@ Route with **{best}** for the highest observed macro-F1 (ties favour TF-IDF for 
 This choice uses the test set as required, so its performance needs independent
 confirmation. Template reuse across the split may flatter both systems.
 
-{"".join(sections)}
+## Does the test set contain familiar wording?
+
+{audit_overlap(texts, train, test, labels, predictions)}
+
+The first pair compares lightly cleaned test strings with the training strings.
+Different item names can still share a template. The second pair checks for the
+generator's extra complaint marker before cleaning. Each pair covers the same
+180 tickets. These are reporting slices only and the router receives the full text.
+
+{chr(10).join(sections)}
 
 ## Neural training
 
