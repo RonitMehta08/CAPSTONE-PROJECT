@@ -6,7 +6,7 @@ values in the relevant fields. The modelling population is deduplicated separate
 ## Distribution and outliers
 
 | field                |     min |      25% |      50% |      75% |       max |    skew |   outliers |
-|:---------------------|--------:|---------:|---------:|---------:|----------:|--------:|-----------:|
+|----------------------|---------|----------|----------|----------|-----------|---------|------------|
 | order_value_inr      | 95.0000 | 244.7500 | 312.0000 | 430.0000 | 8874.0000 | 12.3420 |        421 |
 | delivery_distance_km |  0.4000 |   2.4000 |   3.7000 |   5.4000 |   14.0000 |  1.0593 |        106 |
 | actual_delivery_min  | 13.0000 |  39.0000 |  49.0000 |  59.0000 |  290.0000 |  2.6294 |        108 |
@@ -19,7 +19,7 @@ The long upper tail stretches far beyond its upper quartile.
 ## Pearson correlation with refund_requested
 
 | field                |   refund_requested |
-|:---------------------|-------------------:|
+|----------------------|--------------------|
 | refund_requested     |             1.0000 |
 | actual_delivery_min  |             0.3343 |
 | restaurant_rating    |            -0.1204 |
@@ -41,19 +41,19 @@ both the quoted journey and any overrun. A delay feature separates the two.
 Size counts orders and sum counts requests.
 
 | city_tier   |   size |   sum |   refund % |
-|:------------|-------:|------:|-----------:|
+|-------------|--------|-------|------------|
 | Metro       |   3242 |   326 |    10.0555 |
 | Tier-2      |    838 |   110 |    13.1265 |
 
 | payment_mode     |   size |   sum |   refund % |
-|:-----------------|-------:|------:|-----------:|
+|------------------|--------|-------|------------|
 | Card             |    758 |    83 |    10.9499 |
 | Cash on Delivery |    696 |    84 |    12.0690 |
 | UPI              |   2208 |   221 |    10.0091 |
 | Wallet           |    418 |    48 |    11.4833 |
 
 | weather   |   size |   sum |   refund % |
-|:----------|-------:|------:|-----------:|
+|-----------|--------|-------|------------|
 | Clear     |   3299 |   323 |     9.7908 |
 | Rain      |    781 |   113 |    14.4686 |
 

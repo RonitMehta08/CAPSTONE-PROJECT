@@ -26,7 +26,7 @@ def build_features(df):
     out = df.copy()
     date = pd.to_datetime(out.order_date, format="%Y-%m-%d")
     out["order_month"] = date.dt.month
-    out["order_dayofweek"] = date.dt.dayofweek
+    out["order_dayofweek"] = date.dt.day_of_week
     out["is_weekend"] = out.order_dayofweek >= 5
     out["delay_min"] = out.actual_delivery_min - out.promised_eta_min
     out["delay_ratio"] = out.delay_min / out.promised_eta_min

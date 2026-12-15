@@ -11,7 +11,14 @@ SEED = 42
 
 
 def table(frame, digits=4):
-    return frame.to_markdown(index=False, floatfmt=f".{digits}f")
+    from tabulate import tabulate
+
+    return tabulate(
+        frame.itertuples(index=False, name=None),
+        headers=list(frame.columns),
+        tablefmt="github",
+        floatfmt=f".{digits}f",
+    )
 
 
 def report(path, body):
