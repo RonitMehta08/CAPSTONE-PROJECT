@@ -21,7 +21,7 @@ For the conversation above, the agent remembers the order number, looks up a **3
 | 12 policy sections | Quote a source or decline | [Policy retrieval](docs/rag_report.md) |
 | 12 conversation turns · 8 scenarios | Verify memory and tool use | [Agent replay](docs/agent_report.md) |
 
-This is an AI-assisted reference implementation built with OpenAI Codex from the supplied project brief and unchanged data generator. All reported experiments ran locally. The orders, tickets and policies are fictional.
+All reported experiments ran locally using the supplied data generator. The orders, tickets and policies are fictional.
 
 ## Results summary
 
