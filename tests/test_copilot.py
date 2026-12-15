@@ -19,6 +19,7 @@ from src.common import DATA, DOCS, MODELS, RAW, ROOT, SEED
 from src.data import audit_orders, clean_orders, read_orders, read_tickets
 from src.evaluate_agent import DIALOGUE, scenarios
 from src.evaluate_rag import OUTSIDE, QUESTIONS
+from src.fairness_audit import independence_weights
 from src.features import build_features
 from src.llm import REFUSAL, answer, build_prompt, mock_llm
 from src.memory import Memory, tokens
@@ -43,6 +44,17 @@ from src.tools import (
 
 
 class Orders(unittest.TestCase):
+    def test_reweighting_removes_training_cell_association(self):
+        tier = pd.Series(["Metro"] * 4 + ["Tier-2"] * 4)
+        label = pd.Series([0, 0, 0, 1, 0, 1, 1, 1])
+        weight = independence_weights(tier, label)
+        self.assertAlmostEqual(weight.sum(), len(tier))
+        for group in tier.unique():
+            mask = tier.eq(group)
+            self.assertAlmostEqual(
+                np.average(label[mask], weights=weight[mask]), label.mean()
+            )
+
     def test_service_feature_boundaries(self):
         rows = pd.DataFrame(
             {
@@ -237,6 +249,59 @@ class Language(unittest.TestCase):
 
 
 class Care(unittest.TestCase):
+    def test_late_delivery_refund_and_eta_followups(self):
+        for followup in [
+            "Can I get a refund because it was late?",
+            "It arrived over an hour after the promised ETA. What can I claim?",
+            "The rider arrived later than expected. Do I qualify for a credit?",
+            "It was 35 minutes past the promised delivery time. Is that covered?",
+        ]:
+            with self.subTest(followup=followup):
+                session = Memory()
+                run_agent("My order ORD000266 was very late.", session)
+                result = run_agent(followup, session)
+                actions = [step["action"] for step in result["trace"]]
+                self.assertEqual(
+                    actions[:2], ["get_order_details", "check_delay_compensation"]
+                )
+                self.assertIn("search_policy", actions)
+                for phrase in ("ORD000266", "104 minutes", "INR 100", "[P01]"):
+                    self.assertIn(phrase, result["answer"])
+
+    def test_no_unrelated_order_carryover(self):
+        session = Memory()
+        run_agent("My order ORD000266 was very late.", session)
+        for message, policy in [
+            ("My UPI refund is late.", "P02"),
+            ("When will my delayed refund be credited?", "P02"),
+            ("I opened a ticket and no one replied for days.", "P12"),
+            ("My food was cold and tasted stale.", "P04"),
+        ]:
+            with self.subTest(message=message):
+                result = run_agent(message, session)
+                self.assertEqual(
+                    [item["action"] for item in result["trace"]], ["search_policy"]
+                )
+                self.assertTrue(
+                    result["answer"].endswith(f"[{policy}]"), result["answer"]
+                )
+        travel = run_agent("My flight was late. Can I claim compensation?", session)
+        self.assertEqual(travel["trace"], [])
+        self.assertEqual(travel["answer"], REFUSAL)
+
+    def test_agent_policy_replay_uses_first_retrieved_source(self):
+        for index, question in enumerate(QUESTIONS, 1):
+            with self.subTest(question=question):
+                result = run_agent(question, Memory())
+                search = result["trace"][0]
+                self.assertEqual(search["action"], "search_policy")
+                source = search["observation"]["results"][0]
+                self.assertEqual(source["id"], f"P{index:02}")
+                self.assertTrue(result["answer"].endswith(f"[{source['id']}]"))
+                self.assertIn(result["answer"].rsplit(" [", 1)[0], source["text"])
+        for question in OUTSIDE:
+            self.assertEqual(run_agent(question, Memory())["answer"], REFUSAL)
+
     def test_rejected_requests_do_not_replace_verified_facts(self):
         session = Memory()
         run_agent("I am Aarav from Pune. ORD000266 was late.", session)

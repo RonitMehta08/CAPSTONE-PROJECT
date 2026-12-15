@@ -16,10 +16,10 @@ For the conversation above, the agent remembers the order number, looks up a **3
 
 | Population | Task | Evidence |
 |---|---|---|
-| 4,000 delivered orders · 1,048 customers | Prioritise proactive care | `docs/modelling_report.md` |
-| 900 tickets · 6 queues | Route incoming text | `docs/text_report.md` |
-| 12 policy sections | Quote a source or decline | `docs/rag_report.md` |
-| 12 conversation turns · 8 scenarios | Verify memory and tool use | `docs/agent_report.md` |
+| 4,000 delivered orders · 1,048 customers | Prioritise proactive care | [Risk model](docs/modelling_report.md) |
+| 900 tickets · 6 queues | Route incoming text | [Ticket classifiers](docs/text_report.md) |
+| 12 policy sections | Quote a source or decline | [Policy retrieval](docs/rag_report.md) |
+| 12 conversation turns · 8 scenarios | Verify memory and tool use | [Agent replay](docs/agent_report.md) |
 
 This is an AI-assisted reference implementation built with OpenAI Codex from the supplied project brief and unchanged data generator. All reported experiments ran locally. The orders, tickets and policies are fictional.
 
@@ -55,7 +55,9 @@ The training data contained the same cleaned wording as 105 of the 180 test tick
 | MiniLM · 200 characters | 10/12 (83.33%) | 11/12 (91.67%) |
 | Keyword overlap | 5/12 (41.67%) | 8/12 (66.67%) |
 
-Complete sections preserve the rule and its conditions together. A 0.20 cosine cutoff refused **3/3** unrelated questions and **0/12** in-scope questions. The wait-time and escalation questions still received the wrong policy. The first result matters because the deterministic responder quotes only that source.
+Complete sections keep each rule with its conditions. At a cosine cutoff of 0.20, the retriever refused **3/3** unrelated questions and **0/12** in-scope questions. It ranked the wrong section first for the wait-time and escalation questions. The responder quotes only the first source.
+
+The agent adds handbook terms to queries about delivery delays and unresolved complaints. It cited the expected section for **12/12** questions and refused **3/3** unrelated questions. The two earlier failures informed those rules, so these results measure regression coverage on known questions. See [the agent replay](docs/agent_report.md) for the queries and follow-up checks.
 
 ## Setup
 
@@ -121,6 +123,7 @@ python -m src.data
 python -m src.features
 python -m src.segments
 python -m src.train
+python -m src.fairness_audit
 python -m src.train_text
 python -m src.evaluate_rag
 python -m src.evaluate_agent
@@ -135,12 +138,12 @@ Generation uses seed 2604. Splits, model fitting and tuning use seed 42. The ris
 
 | Part | Main files | Written evidence |
 |---|---|---|
-| A · Data | `src/generate_data.py`, `data.py`, `features.py` | `docs/data_audit.md`, `docs/eda_findings.md` |
-| B · Risk | `src/segments.py`, `risk.py`, `risk_search.py`, `train.py`, `predict.py` | `docs/modelling_report.md`, `docs/risk_validation.md`, `models/model_registry.md` |
-| C · Language | `src/text.py`, `embeddings.py`, `train_text.py` | `docs/text_report.md` |
-| D · Retrieval | `src/rag.py`, `llm.py`, `evaluate_rag.py`, `prompts/system_prompt.md` | `docs/rag_report.md` |
-| E · Conversations | `src/tools.py`, `memory.py`, `agent.py`, `evaluate_agent.py` | `docs/agent_report.md` |
-| F · Serving | `app.py`, `src/monitor.py`, `src/api_log.py`, `tests/test_copilot.py` | `docs/api_log.md`, `docs/monitoring.md`, `docs/test_run.md` |
+| A · Data | `src/generate_data.py`, `data.py`, `features.py` | [Data audit](docs/data_audit.md), [exploratory analysis](docs/eda_findings.md) |
+| B · Risk | `src/segments.py`, `risk.py`, `risk_search.py`, `train.py`, `predict.py`, `fairness_audit.py` | [Modelling](docs/modelling_report.md), [validation](docs/risk_validation.md), [fairness audit](docs/fairness_audit.md), [registry](models/model_registry.md) |
+| C · Language | `src/text.py`, `embeddings.py`, `train_text.py` | [Ticket classifiers](docs/text_report.md) |
+| D · Retrieval | `src/rag.py`, `llm.py`, `evaluate_rag.py`, `prompts/system_prompt.md` | [Policy retrieval](docs/rag_report.md) |
+| E · Conversations | `src/tools.py`, `memory.py`, `intents.py`, `agent.py`, `evaluate_agent.py` | [Agent replay](docs/agent_report.md) |
+| F · Serving | `app.py`, `src/monitor.py`, `src/api_log.py`, `tests/test_copilot.py` | [API log](docs/api_log.md), [monitoring](docs/monitoring.md), [test run](docs/test_run.md) |
 
 `data/raw/` holds the three generator outputs. `data/processed/` contains derived tables and the vector store. `models/` holds fitted artefacts. `notebooks/` is optional and empty.
 
@@ -153,6 +156,8 @@ Generation uses seed 2604. Splits, model fitting and tuning use seed 42. The ris
 **Performance.** Version 2 achieved ROC AUC 0.8013 and F1 0.3613 at 0.20. Average precision improved from 0.4812 to 0.4841. The Brier score worsened from 0.0731 to 0.0791. The API's `probability` is the positive-class probability under the training weights. Use it for triage only. It may overstate an individual order's chance of a refund.
 
 **Fairness.** The test split contains 67 positive Metro cases and 18 positive Tier-2 cases. Absolute gaps were 13.92 percentage points for flagged share, 22.14 for recall, 2.55 for precision and 12.80 for false positive rate. Only precision falls within the proposed five-point tolerance. The recall gap widened from 5.64 points. One additional Tier-2 hit moves recall by 5.56 points. Investigate the difference on a larger sample before expanding outreach.
+
+**Mitigation check.** In a separate five-fold check on training orders, each customer appeared in only one validation fold. Reweighting by city tier and outcome left the recall gap at 17.51 percentage points and raised estimated cost by INR 15. The saved model stayed unchanged. A separate check confirmed that all 3,200 training orders received the correct P01 credit calculation across both tiers. See the [fairness audit](docs/fairness_audit.md).
 
 **Limitations.** Imputation and clustering use the full population. Repeat customers can appear in both partitions. Test data informed the operating cutoff and routing choice. A future validation should separate time periods and check unseen customers. Policy search can confidently return the wrong section. The local demo has no authentication or durable session storage. Use fictional inputs only.
 

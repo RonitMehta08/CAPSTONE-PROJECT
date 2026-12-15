@@ -6,15 +6,15 @@ Started in the project environment with one worker.
 python -m uvicorn app:app --host 127.0.0.1 --port 8765
 ~~~
 
-GET /health returned HTTP 200 in 1042.967 ms with `{"status": "ok", "model_version": "v2", "monitor": {"window_size": 100, "completed": {"risk": 0, "triage": 0}, "latest": {}, "alerts": []}}`.
+GET /health returned HTTP 200 in 2055.642 ms with `{"status": "ok", "model_version": "v2", "monitor": {"window_size": 100, "completed": {"risk": 0, "triage": 0}, "latest": {}, "alerts": []}}`.
 POST timings include a fresh loopback connection and JSON decoding.
 
 ## Batch versus real time
 
 | mode                  |   orders |    total ms |   mean ms/order |
 |-----------------------|----------|-------------|-----------------|
-| 100 predict_one calls |      100 | 1649.170600 |       16.491706 |
-| 1 predict_batch call  |     4000 |   49.004100 |        0.012251 |
+| 100 predict_one calls |      100 | 1398.885100 |       13.988851 |
+| 1 predict_batch call  |     4000 |   45.918100 |        0.011480 |
 
 One warm-up before timing. The single-call mean divides the total by 100.
 Batch includes CSV input and output. The largest in-memory absolute difference
@@ -28,7 +28,7 @@ on the same first 100 orders was 1.11e-16. All written values agreed within 1e-6
 
 ## POST /predict-risk
 
-### Call 1 · HTTP 200 · 97.237 ms
+### Call 1 · HTTP 200 · 81.793 ms
 
 Request
 
@@ -69,7 +69,7 @@ Response
 }
 ~~~
 
-### Call 2 · HTTP 200 · 28.963 ms
+### Call 2 · HTTP 200 · 18.506 ms
 
 Request
 
@@ -110,7 +110,7 @@ Response
 }
 ~~~
 
-### Call 3 · HTTP 422 · 1.883 ms
+### Call 3 · HTTP 422 · 18.409 ms
 
 Request
 
@@ -163,7 +163,7 @@ Response
 
 ## POST /triage
 
-### Call 1 · HTTP 200 · 16.814 ms
+### Call 1 · HTTP 200 · 18.757 ms
 
 Request
 
@@ -182,7 +182,7 @@ Response
 }
 ~~~
 
-### Call 2 · HTTP 200 · 9.160 ms
+### Call 2 · HTTP 200 · 23.486 ms
 
 Request
 
@@ -201,7 +201,7 @@ Response
 }
 ~~~
 
-### Call 3 · HTTP 422 · 1.579 ms
+### Call 3 · HTTP 422 · 12.430 ms
 
 Request
 
@@ -234,7 +234,7 @@ Response
 
 ## POST /ask
 
-### Call 1 · HTTP 200 · 48.495 ms
+### Call 1 · HTTP 200 · 58.891 ms
 
 Request
 
@@ -298,7 +298,7 @@ Response
 }
 ~~~
 
-### Call 2 · HTTP 200 · 49.977 ms
+### Call 2 · HTTP 200 · 56.315 ms
 
 Request
 
@@ -357,12 +357,38 @@ Response
         "threshold": 0.2,
         "flagged": true
       }
+    },
+    {
+      "thought": "Search the handbook for this refund_status ticket.",
+      "action": "search_policy",
+      "action_input": {
+        "query": "Late delivery compensation after the promised ETA. Will I get any compensation for it?"
+      },
+      "observation": {
+        "results": [
+          {
+            "id": "P01",
+            "text": "## P01 - Late Delivery Compensation\nWhen an order arrives 30 minutes or more after the promised ETA, the customer receives a 50 INR wallet credit. When it arrives 60 minutes or more after the promised ETA, the credit is 100 INR. Credits are added automatically within 24 hours and do not need a request.",
+            "score": 0.6236906865643665
+          },
+          {
+            "id": "P03",
+            "text": "## P03 - Missing or Wrong Items\nA missing or incorrect item must be reported within 2 hours of delivery. Care will either refund the value of the affected item or arrange a replacement delivery, whichever the customer prefers.",
+            "score": 0.4232445051330989
+          },
+          {
+            "id": "P05",
+            "text": "## P05 - Failed Payments with Amount Deducted\nIf money is deducted but the order is not confirmed, the amount is reversed automatically within 48 hours. If the reversal has not appeared after 48 hours, the customer should contact care with the transaction reference.",
+            "score": 0.33051955021598783
+          }
+        ]
+      }
     }
   ]
 }
 ~~~
 
-### Call 3 · HTTP 422 · 36.563 ms
+### Call 3 · HTTP 422 · 40.436 ms
 
 Request
 
