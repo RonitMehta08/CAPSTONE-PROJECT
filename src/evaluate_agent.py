@@ -4,7 +4,10 @@ import pandas as pd
 
 from src.agent import run_agent
 from src.common import DOCS, report, table
+from src.evaluate_rag import OUTSIDE, QUESTIONS
+from src.llm import REFUSAL
 from src.memory import Memory
+from src.rag import retrieve
 
 DIALOGUE = [
     "Hi, I am Aarav from Pune.",
@@ -36,6 +39,68 @@ SCENARIOS = [
 
 def actions(result):
     return [r["action"] for r in result["trace"]]
+
+
+def policy_replay():
+    """Audit end-to-end routing alongside the unchanged raw search."""
+    rows = []
+    correct = refused = 0
+    for i, query in enumerate(QUESTIONS + OUTSIDE, 1):
+        result = run_agent(query, Memory())
+        answer = result["answer"]
+        expected = f"[P{i:02}]" if i <= len(QUESTIONS) else "refuse"
+        actual = "refuse" if answer == REFUSAL else answer.split()[-1]
+        if expected == actual:
+            if i <= len(QUESTIONS):
+                correct += 1
+            else:
+                refused += 1
+        search = next(r for r in result["trace"] if r["action"] == "search_policy")
+        first = search["observation"]["results"][0]
+        rows.append(
+            [
+                query,
+                expected,
+                retrieve(query)[0]["id"],
+                search["action_input"]["query"] != query,
+                first["score"],
+                actual,
+            ]
+        )
+    frame = pd.DataFrame(
+        rows,
+        columns=["question", "expected", "raw first", "expanded", "cosine", "agent"],
+    )
+    return f"""## Policy routing check
+
+The plain section retriever in Part D uses unmodified questions. For delivery
+delays and unresolved cases, the agent can add handbook terms to the search
+query. No policy ID, amount or time limit is inserted. The trace records the
+query sent to the tool. The cosine cutoff and first-source rule still apply.
+
+{table(frame)}
+
+The agent cited the expected section for **{correct}/{len(QUESTIONS)}** policy
+questions and refused **{refused}/{len(OUTSIDE)}** unrelated questions.
+These prompts exposed the earlier failures and informed the rules. This is
+a regression check on known prompts, not an independent performance estimate.
+"""
+
+
+def follow_up_replay():
+    session = Memory()
+    run_agent(DIALOGUE[1], session)
+    rows = []
+    for question in [
+        "Can I get a refund because it was late?",
+        "It arrived over an hour after the promised ETA. What can I claim?",
+        "When will my delayed UPI refund be credited?",
+        "My complaint has gone unanswered for days. Can I escalate it?",
+        "Why is the train late?",
+    ]:
+        result = run_agent(question, session)
+        rows.append([question, ", ".join(actions(result)) or "none", result["answer"]])
+    return table(pd.DataFrame(rows, columns=["follow-up", "tools", "response"]))
 
 
 def scenarios():
@@ -109,12 +174,13 @@ def main():
 | Condition | Action |
 |---|---|
 | Empty or malformed reference | Request a correction without using tools |
-| Explicit IDs in any queue, or a delay or compensation follow-up with a saved ID | Call get_order_details once per distinct ID and stop at the first unknown order. After validation, run check_delay_compensation then predict_refund_risk for each |
-| Order with a policy term, or a non-delay question routed outside late_delivery | Also search_policy. For delivery delays use P01 first. For other policy questions prioritise the matching section or refuse below the cutoff |
-| Waiting for a payment or refund without a delivery issue | Use search_policy without carrying over an unrelated order |
-| Earlier-question request | Retrieve the closest prior user turn as MEMORY |
-| Fact request or greeting | Use remembered details as MEMORY |
-| Other requests | Search the handbook with the raw query, logging the predicted queue. Refuse below the Part D cutoff |
+| Explicit IDs in any queue | Call get_order_details once per distinct ID and stop at the first unknown order. After validation, run check_delay_compensation then predict_refund_risk for each |
+| Recall or fact request without an ID | Use the closest prior user turn or stored details as MEMORY |
+| Delivery delay or compensation follow-up | Reuse the verified ID for the same three order checks. Late arrival includes missed ETAs and refunds requested because of a delay |
+| Waiting for money, or an unresolved support case | Search policy without carrying over an unrelated order |
+| Greeting without a policy topic | Use stored facts as MEMORY |
+| Travel without food-order context | Refuse without using a remembered delivery |
+| Other messages and policy questions about an order | Call search_policy. Order results take priority for delays. For other topics use the nearest section or refuse below the cutoff |
 
 Classification never vetoes an order lookup. Every trace records the rule,
 tool, arguments and observation. The score can prompt review but cannot change
@@ -136,6 +202,15 @@ The last row adds the whitespace rejection. The unknown order returns
 Turn 3 uses the order ID in key facts to recheck P01. Turn 11 reads those
 facts after the introduction has left the buffer. Turn 12 uses vector recall,
 with both turn numbers and cosine scores shown above.
+
+## Additional follow-ups
+
+In a separate session the customer first says “{DIALOGUE[1]}”.
+The delay comes from the verified record even if the customer estimates it differently.
+
+{follow_up_replay()}
+
+{policy_replay()}
 
 ## Why one agent?
 

@@ -2,6 +2,7 @@
 
 import re
 
+from src.intents import issue_type, policy_query
 from src.llm import MIN_SCORE, build_prompt, mock_llm
 from src.memory import tokens
 from src.text import classify_ticket
@@ -16,17 +17,8 @@ from src.tools import (
 REFERENCE = re.compile(
     r"\b(?:ORD(?!ERS?\b|ERED\b|ERING\b)[\w-]*|(?i:ord)(?=[-\d_])[\w-]*)\b"
 )
-LATE = re.compile(
-    r"\b(late|lateness|delay\w*|wait\w*|overdue|hasn't arrived|not arrived|taking forever)\b",
-    re.IGNORECASE,
-)
-COMPENSATION = re.compile(
-    r"\b(compensat\w*|wallet credit|what do i get)\b", re.IGNORECASE
-)
-MONEY = re.compile(r"\b(refunds?|payments?|reversal|money back)\b", re.IGNORECASE)
-DELIVERY = re.compile(r"\b(deliver\w*|food|rider|eta|arriv\w* late)\b", re.IGNORECASE)
 POLICY = re.compile(
-    r"\b(policy|rules?|refund|payment|cancel\w*|promo|cash|gold|fee|credit|missing|quality|account|app)\b",
+    r"\b(policy|rules?|refund\w*|payment|cancel\w*|promo|cash|gold|fee|credit|missing|quality|account|app|claim|compensat\w*)\b",
     re.IGNORECASE,
 )
 
@@ -37,16 +29,9 @@ def perceive(message):
         "text": message,
         "ids": ids,
         "order_id": ids[-1] if ids else None,
+        "issue": issue_type(message),
         "category": classify_ticket(message)[0] if message.strip() else None,
     }
-
-
-def concerns_delay(text):
-    if COMPENSATION.search(text):
-        return True
-    if MONEY.search(text) and not DELIVERY.search(text):
-        return False
-    return bool(LATE.search(text))
 
 
 def reason(request, facts):
@@ -57,20 +42,23 @@ def reason(request, facts):
         return "Please use ORD followed by exactly six digits.", None
     if request["ids"]:
         return "order", list(dict.fromkeys(request["ids"]))
-    remembered = facts.get("order_id", None)
-    if remembered and concerns_delay(text):
-        return "order", [remembered]
     if re.search(
-        r"\b(what did I ask|earlier|previous question)\b", text, re.IGNORECASE
+        r"\b(what did I ask|what was my previous question|what did I say earlier)\b",
+        text,
+        re.IGNORECASE,
     ):
         return "recall", None
     if re.search(
         r"\b(remind me|what is my name|which order|what city)\b", text, re.IGNORECASE
     ):
         return "facts", None
+    remembered = facts.get("order_id", None)
+    if remembered and request["issue"] == "delivery":
+        return "order", [remembered]
     if (
         re.match(r"(hi|hello|i am |my name is )\b", text, re.IGNORECASE)
         and "?" not in text
+        and request["issue"] is None
         and not POLICY.search(text)
     ):
         return "welcome", None
@@ -155,23 +143,30 @@ def run_agent(message, session):
                 f"Order: {facts.get('order_id', 'unknown')}."
             )
         chunks.append({"id": "MEMORY", "text": summary})
-    topical = POLICY.search(message) or (
-        request["category"] != "late_delivery"
-        and "?" in message
-        and not concerns_delay(message)
+    issue = request["issue"]
+    topical = (
+        POLICY.search(message)
+        or issue in {"payment", "escalation"}
+        or (
+            "?" in message
+            and (request["category"] != "late_delivery" or issue == "delivery")
+        )
     )
-    if route == "policy" or (route == "order" and topical):
+    if issue == "outside" and route in {"order", "policy"}:
+        # A remembered food order must not supply travel compensation.
+        chunks = []
+    elif route == "policy" or (route == "order" and topical):
         hits = call(
             search_policy,
             f"Search the handbook for this {request['category']} ticket.",
-            query=message,
+            query=policy_query(message, issue),
         )["results"]
         if hits[0]["score"] >= MIN_SCORE:
-            if route == "order" and not concerns_delay(message):
+            if route == "order" and issue != "delivery":
                 chunks = hits + chunks
             else:
                 chunks.extend(hits)
-        elif route == "order" and not concerns_delay(message):
+        elif route == "order" and issue != "delivery":
             chunks = []
     context = {
         "facts": facts,
