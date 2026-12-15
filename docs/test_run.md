@@ -27,9 +27,11 @@ test_explanation_and_label_exclusion (test_copilot.Orders.test_explanation_and_l
 test_monitor_windows_and_recovery (test_copilot.Orders.test_monitor_windows_and_recovery) ... ok
 test_new_customer (test_copilot.Orders.test_new_customer) ... ok
 test_prediction_parity (test_copilot.Orders.test_prediction_parity) ... ok
+test_service_feature_boundaries (test_copilot.Orders.test_service_feature_boundaries) ... ok
+test_v2_scaling_uses_only_training_orders (test_copilot.Orders.test_v2_scaling_uses_only_training_orders) ... ok
 
 ----------------------------------------------------------------------
-Ran 22 tests in 2.478s
+Ran 24 tests in 2.467s
 
 OK
 ~~~

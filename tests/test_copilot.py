@@ -32,6 +32,7 @@ from src.predict import (
 )
 from src.rag import read_store, retrieve, section_chunks
 from src.risk import design_matrix
+from src.risk_search import service_inputs
 from src.text import classify_ticket, clean_text, tfidf_manual
 from src.tools import (
     check_delay_compensation,
@@ -42,6 +43,41 @@ from src.tools import (
 
 
 class Orders(unittest.TestCase):
+    def test_service_feature_boundaries(self):
+        rows = pd.DataFrame(
+            {
+                "delay_min": [-3, 0, 30],
+                "items_count": [4, 5, 6],
+                "customer_tenure_days": [20, 365, 700],
+            }
+        )
+        transformed = service_inputs(rows)
+        self.assertEqual(transformed.late_minutes.tolist(), [0, 0, 30])
+        self.assertEqual(transformed.large_basket.tolist(), [0, 1, 1])
+        self.assertEqual(transformed.tenure_first_year.tolist(), [20, 365, 365])
+        self.assertEqual(rows.delay_min.tolist(), [-3, 0, 30])
+
+    def test_v2_scaling_uses_only_training_orders(self):
+        rows = pd.read_csv(DATA / "orders_model.csv")
+        train, _ = train_test_split(
+            rows, test_size=0.2, random_state=SEED, stratify=rows.refund_requested
+        )
+        expected = service_inputs(design_matrix(train))
+        model = load_model("v2")
+        self.assertEqual(model["classifier"].class_weight, {0: 1, 1: 2.0})
+        for _, scaler, fields in model["features"].transformers_:
+            if isinstance(scaler, str):
+                continue
+            self.assertEqual(scaler.n_samples_seen_, len(train))
+            np.testing.assert_allclose(
+                scaler.mean_, expected[fields].mean(), atol=1e-12
+            )
+        columns = set(model["features"].get_feature_names_out())
+        self.assertTrue(
+            {"late_minutes", "large_basket", "restaurant_rating"} <= columns
+        )
+        self.assertFalse({"refund_requested", "customer_id", "order_id"} & columns)
+
     def test_audit_and_cleaning(self):
         raw = read_orders()
         audit = audit_orders(raw)
@@ -119,7 +155,10 @@ class Orders(unittest.TestCase):
             self.assertEqual(set(monitor.snapshot()["alerts"]), expected)
         categories = list(monitor.reference["queue_shares"])
         for i in range(WINDOW):
-            monitor.order(28, i < 11)
+            monitor.order(
+                monitor.reference["delay_p90_min"],
+                i < round(WINDOW * monitor.reference["flag_share"]),
+            )
             monitor.ticket(categories[i % len(categories)])
         self.assertEqual(monitor.snapshot()["alerts"], [])
 

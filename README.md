@@ -12,7 +12,7 @@
 
 One order leads to three separate decisions. The ticket router assigns a queue. A risk model estimates whether the customer will request a refund. The handbook determines the credit.
 
-For the conversation above, the agent remembers the order number, looks up a **30-minute promise** and a **134-minute delivery**, and applies P01. The model estimates **96.86%** refund risk and flags the order for review. Changing the score cannot change the INR 100 credit. The fitted model's calculation appears in `docs/monitoring.md`.
+For the conversation above, the agent remembers the order number, looks up a **30-minute promise** and a **134-minute delivery**, and applies P01. The weighted risk score of **0.991389** flags the order for review. Changing that score cannot change the INR 100 credit. The calculation appears in `docs/monitoring.md`.
 
 | Population | Task | Evidence |
 |---|---|---|
@@ -27,16 +27,16 @@ This is an AI-assisted reference implementation built with OpenAI Codex from the
 
 ### Refund risk · 800 test orders
 
-**Compact logistic regression** led six candidates on mean five-fold training ROC AUC, **0.7772 ± 0.0270**. It uses 11 inputs covering delay, restaurant rating, item count, tenure, payment and customer segment.
+**Class-weighted logistic regression** led seven candidates on mean five-fold training ROC AUC, **0.7807 ± 0.0255**. It uses minutes past the promised ETA, restaurant rating, a five-or-more-item indicator and three customer-segment indicators. Each refund request carries twice the training weight of a negative example.
 
 | Cutoff | Test ROC AUC | Precision | Recall | F1 | False alarms | Missed refunds | Cost |
 |---|---:|---:|---:|---:|---:|---:|---:|
-| 0.50 | 0.7930 | 0.9000 | 0.2118 | 0.3429 | 2 | 67 | INR 8,070 |
-| **0.20** | **0.7930** | **0.3736** | **0.4000** | **0.3864** | **57** | **51** | **INR 6,975** |
+| 0.50 | 0.8013 | 0.7222 | 0.3059 | 0.4298 | 10 | 59 | INR 7,230 |
+| **0.20** | **0.8013** | **0.2489** | **0.6588** | **0.3613** | **169** | **29** | **INR 6,015** |
 
-Lowering the cutoff catches 16 additional requests and raises 55 additional false alarms. At INR 120 per miss and INR 15 per false alarm, estimated cost falls by **INR 1,095**. Real savings depend on whether outreach prevents a refund.
+**What changed at 0.20?** The previous compact model scored 0.7930 ROC AUC and caught 34 of 85 requests. The new model catches **56 of 85**. That requires 225 checks instead of 91. Precision drops from 37.36% to 24.89%. At INR 120 per missed request and INR 15 per false alarm, 22 fewer misses and 112 more false alarms reduce estimated cost by **INR 960**. Actual savings depend on whether outreach prevents a refund.
 
-**How strong is the evidence?** The approximate 95% bootstrap interval for the selected model's test ROC AUC is 0.7421–0.8424. Tuned XGBoost scored 0.7739 in cross-validation and 0.7974 on the test set. The compact model led on three of five training folds and improved test average precision from 0.4750 to 0.4812. Its test recall at 0.20 fell from 43.53% to 40.00%. The small differences warrant another validation period. The training folds determined model selection.
+**How strong is the evidence?** Training AUC was 0.7819, only 0.0012 above the cross-validation mean. Repeating the logistic search inside customer-disjoint folds gave a mean AUC of 0.7794 and pooled recall of 52.92%, up from 42.98% for the previous model. The test AUC has an approximate 95% bootstrap interval of 0.7514–0.8478. The point estimate clears 0.80 on this split. A new cohort is needed to establish whether it stays there. See `docs/risk_validation.md` for all 51 combinations and the separate validation results.
 
 ### Ticket routing · 180 test tickets
 
@@ -105,7 +105,7 @@ Open the local `/docs` interface on port 8765. Use one worker so subsequent mess
 | Method | Route | Input | Response |
 |---|---|---|---|
 | GET | `/health` | None | Status, risk version and traffic alerts |
-| POST | `/predict-risk` | A cleaned order without the target | Probability, cutoff and review flag |
+| POST | `/predict-risk` | A cleaned order without the target | Class-weighted probability, score type, cutoff and review flag |
 | POST | `/triage` | `{"text":"My order is late"}` | Queue and confidence |
 | POST | `/ask` | `{"session_id":"demo","message":"ORD000266 was late"}` | Answer and tool trace |
 
@@ -136,7 +136,7 @@ Generation uses seed 2604. Splits, model fitting and tuning use seed 42. The ris
 | Part | Main files | Written evidence |
 |---|---|---|
 | A · Data | `src/generate_data.py`, `data.py`, `features.py` | `docs/data_audit.md`, `docs/eda_findings.md` |
-| B · Risk | `src/segments.py`, `risk.py`, `train.py`, `predict.py` | `docs/modelling_report.md`, `models/model_registry.md` |
+| B · Risk | `src/segments.py`, `risk.py`, `risk_search.py`, `train.py`, `predict.py` | `docs/modelling_report.md`, `docs/risk_validation.md`, `models/model_registry.md` |
 | C · Language | `src/text.py`, `embeddings.py`, `train_text.py` | `docs/text_report.md` |
 | D · Retrieval | `src/rag.py`, `llm.py`, `evaluate_rag.py`, `prompts/system_prompt.md` | `docs/rag_report.md` |
 | E · Conversations | `src/tools.py`, `memory.py`, `agent.py`, `evaluate_agent.py` | `docs/agent_report.md` |
@@ -150,9 +150,9 @@ Generation uses seed 2604. Splits, model fitting and tuning use seed 42. The ris
 
 **Population.** The generator produces 4,080 rows with 80 exact duplicates. Among 4,000 distinct orders, 427 requested a refund (10.675%). Orders span January through June 2026. The ticket templates and handbook are synthetic. Ticket-to-order assignments are random, so the agent uses explicit customer references.
 
-**Performance.** Version 2 achieved ROC AUC 0.7930 and F1 0.3864 at 0.20. Of 91 flagged test orders, 34 requested refunds. The remaining 51 requests were missed. The Brier score was 0.0731. Treat individual probabilities as estimates pending a separate calibration study.
+**Performance.** Version 2 achieved ROC AUC 0.8013 and F1 0.3613 at 0.20. Average precision improved from 0.4812 to 0.4841. The Brier score worsened from 0.0731 to 0.0791. The API's `probability` is the positive-class probability under the training weights. Use it for triage only. It may overstate an individual order's chance of a refund.
 
-**Fairness.** The test split contains 67 positive Metro cases and 18 positive Tier-2 cases. Absolute gaps were 3.89 percentage points for flagged share, 5.64 for recall, 5.47 for precision and 3.58 for false positive rate. Recall and precision exceed the proposed five-point review threshold. One additional Tier-2 hit alone moves recall by 5.56 points. Collect more outcomes before drawing conclusions.
+**Fairness.** The test split contains 67 positive Metro cases and 18 positive Tier-2 cases. Absolute gaps were 13.92 percentage points for flagged share, 22.14 for recall, 2.55 for precision and 12.80 for false positive rate. Only precision falls within the proposed five-point tolerance. The recall gap widened from 5.64 points. One additional Tier-2 hit moves recall by 5.56 points. Investigate the difference on a larger sample before expanding outreach.
 
 **Limitations.** Imputation and clustering use the full population. Repeat customers can appear in both partitions. Test data informed the operating cutoff and routing choice. A future validation should separate time periods and check unseen customers. Policy search can confidently return the wrong section. The local demo has no authentication or durable session storage. Use fictional inputs only.
 
@@ -166,7 +166,7 @@ The local service checks complete windows of 100 successful calls per endpoint. 
 |---|---|---|
 | Refund rate | More than 2 percentage points from 10.6875% for two consecutive weeks | Check label delays, then retrain the risk model on mature orders |
 | Delivery delay | 90th percentile shifts by over 10 minutes from 28 minutes for two windows | Audit ETA capture and refit risk features on the new period |
-| Flag share | Absolute change above 8 points from 11.469% for two windows | Check the feature pipeline and retrain after confirming drift on mature outcomes |
+| Flag share | Absolute change above 8 points from 27.500% for two windows | Check the feature pipeline and retrain after confirming drift on mature outcomes |
 | Ticket mix | Largest shift from training queue shares exceeds 8 percentage points for two windows | Label a fresh sample and retrain the router |
 | Tier recall | Gap above 5 points with at least 100 positives per group | Test reweighting and compare group errors before release |
 | Policy coverage | Any handbook edit or a new failure on the P01 and P02 checks | Rebuild the index and rerun the citation and refusal tests |
