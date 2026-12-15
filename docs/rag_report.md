@@ -64,13 +64,32 @@ Parentheses give the policies touched by the top fixed chunk.
 | Do Gold members pay delivery fee on small orders?                     | P11        | P11       | F08 (P06, P07) | P11       |
 | Nobody solved my issue for three days, who do I talk to?              | P12        | P03       | F15 (P12)      | P02       |
 
+### Where the correct policy first appears
+
+Ranks count from one. A miss means the policy is absent from the first three results.
+
+| expected   | section   | fixed   | keyword   |
+|------------|-----------|---------|-----------|
+| P01        | 2         | 2       | 2         |
+| P02        | 1         | 1       | miss      |
+| P03        | 1         | 1       | 3         |
+| P04        | 1         | 1       | 1         |
+| P05        | 1         | 1       | 3         |
+| P06        | 1         | 1       | miss      |
+| P07        | 1         | 1       | 1         |
+| P08        | 1         | 1       | miss      |
+| P09        | 1         | 1       | 1         |
+| P10        | 1         | 1       | 1         |
+| P11        | 1         | miss    | 1         |
+| P12        | miss      | 1       | miss      |
+
 ### Why the first result went wrong
 
 - P01. “Food” and “hour” attract the food-quality reporting window in both semantic searches. The question omits the promised ETA.
 - P02. Keywords match money deducted, missing the link from money back to an approved refund.
 - P03. “Forgot” and “raita” imply a missing item without naming that category.
 - P05. “UPI” favours refund timelines. “Debited” means deducted here.
-- P06. The English stop list removes “cash” and the remaining order language is generic.
+- P06. P01 matches “order” and P06 matches “cash”. The exact-word baseline misses the plural “orders” and the tie goes to the earlier section.
 - P08. Coupons and promo codes are synonyms that share no literal token.
 - P11. The top fixed chunk emphasises payment and order value, losing the Gold condition.
 - P12. “Solved” and “talk to” imply escalation without saying unresolved or senior executive. The section search favours an item problem.

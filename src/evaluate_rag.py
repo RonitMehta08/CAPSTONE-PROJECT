@@ -13,6 +13,7 @@ from src.rag import (
     fixed_chunks,
     index_chunks,
     keyword_search,
+    keywords,
     rank,
     read_store,
     section_chunks,
@@ -61,7 +62,7 @@ def evaluate():
     assert error < 1e-6
     print(len(fixed), len(pairs), error)
     scores = {"section": [0, 0], "fixed": [0, 0], "keyword": [0, 0]}
-    rows, checks = [], []
+    rows, checks, ranks = [], [], []
     for i, query in enumerate(QUESTIONS + OUTSIDE):
         vector = embed([query])[0]
         semantic = rank(vector, sections, 3)
@@ -72,6 +73,7 @@ def evaluate():
             continue
         expected = f"P{i + 1:02}"
         row = [query, expected]
+        positions = [expected]
         for method, results in [
             ("section", semantic),
             ("fixed", rank(vector, fixed, 3)),
@@ -81,19 +83,23 @@ def evaluate():
             hits = [expected in overlap.get(key, [key]) for key in ids]
             scores[method][0] += int(hits[0])
             scores[method][1] += int(any(hits))
+            positions.append(str(hits.index(True) + 1) if any(hits) else "miss")
             row.append(
                 ids[0]
                 + (" (" + ", ".join(overlap[ids[0]]) + ")" if method == "fixed" else "")
             )
         rows.append(row)
+        ranks.append(positions)
     print(scores, rows)
-    return text, fixed, pairs, error, rows, scores, checks
+    cash_query = keywords(QUESTIONS[5])
+    matches = {s["id"]: sorted(cash_query & keywords(s["text"])) for s in sections}
+    return text, fixed, pairs, error, rows, scores, checks, ranks, matches
 
 
 def main():
     from src.llm import MIN_SCORE, REFUSAL, answer
 
-    text, fixed, pairs, error, rows, scores, checks = evaluate()
+    text, fixed, pairs, error, rows, scores, checks, ranks, matches = evaluate()
     examples = []
     for chunk in fixed:
         start = chunk["start"]
@@ -145,13 +151,19 @@ Parentheses give the policies touched by the top fixed chunk.
 
 {table(pd.DataFrame(rows, columns=["question", "expected", "section", "fixed", "keyword"]))}
 
+### Where the correct policy first appears
+
+Ranks count from one. A miss means the policy is absent from the first three results.
+
+{table(pd.DataFrame(ranks, columns=["expected", "section", "fixed", "keyword"]))}
+
 ### Why the first result went wrong
 
 - P01. “Food” and “hour” attract the food-quality reporting window in both semantic searches. The question omits the promised ETA.
 - P02. Keywords match money deducted, missing the link from money back to an approved refund.
 - P03. “Forgot” and “raita” imply a missing item without naming that category.
 - P05. “UPI” favours refund timelines. “Debited” means deducted here.
-- P06. The English stop list removes “cash” and the remaining order language is generic.
+- P06. P01 matches “{", ".join(matches["P01"])}” and P06 matches “{", ".join(matches["P06"])}”. The exact-word baseline misses the plural “orders” and the tie goes to the earlier section.
 - P08. Coupons and promo codes are synonyms that share no literal token.
 - P11. The top fixed chunk emphasises payment and order value, losing the Gold condition.
 - P12. “Solved” and “talk to” imply escalation without saying unresolved or senior executive. The section search favours an item problem.
