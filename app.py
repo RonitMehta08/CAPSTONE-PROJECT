@@ -1,5 +1,6 @@
 """Local API for completed orders and synthetic support conversations."""
 
+import json
 from contextlib import asynccontextmanager
 from datetime import date
 from typing import Annotated, Literal
@@ -10,10 +11,12 @@ from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 from src.agent import run_agent
 from src.embeddings import encoder
 from src.memory import Memory
+from src.monitor import REFERENCE, Monitor
 from src.predict import RISK_THRESHOLD, VERSION, load_model, predict_one
 from src.text import classify_ticket, router
 
 sessions: dict[str, Memory] = {}
+monitor = Monitor(json.loads(REFERENCE.read_text(encoding="utf-8")))
 NonBlank = Annotated[
     str, StringConstraints(strip_whitespace=True, min_length=1, max_length=2000)
 ]
@@ -39,7 +42,7 @@ class Order(Payload):
     order_id: str = Field(pattern=r"^ORD[0-9]{6}$")
     customer_id: str = Field(pattern=r"^C[0-9]{4}$")
     order_date: date = Field(ge=date(1900, 1, 1), le=date(2100, 12, 31))
-    order_hour: int = Field(ge=0, le=23)
+    order_hour: int = Field(ge=0, le=23, strict=True)
     city: NonBlank
     city_tier: Literal["Metro", "Tier-2"]
     cuisine_category: Literal[
@@ -48,17 +51,17 @@ class Order(Payload):
     membership_level: Literal["Basic", "Silver", "Gold"]
     payment_mode: Literal["UPI", "Card", "Cash on Delivery", "Wallet"]
     weather: Literal["Clear", "Rain"]
-    items_count: int = Field(gt=0)
-    order_value_inr: float = Field(gt=0)
-    delivery_distance_km: float = Field(ge=0)
-    promised_eta_min: int = Field(gt=0)
-    actual_delivery_min: int = Field(ge=0)
-    restaurant_rating: float = Field(ge=0, le=5)
-    customer_age: float = Field(gt=0, le=120)
-    customer_tenure_days: int = Field(ge=0)
-    orders_last_90d: int = Field(ge=0)
-    avg_order_value_inr: float = Field(gt=0)
-    is_high_value_order: bool
+    items_count: int = Field(gt=0, strict=True)
+    order_value_inr: float = Field(gt=0, strict=True)
+    delivery_distance_km: float = Field(ge=0, strict=True)
+    promised_eta_min: int = Field(gt=0, strict=True)
+    actual_delivery_min: int = Field(ge=0, strict=True)
+    restaurant_rating: float = Field(ge=0, le=5, strict=True)
+    customer_age: float = Field(gt=0, le=120, strict=True)
+    customer_tenure_days: int = Field(ge=0, strict=True)
+    orders_last_90d: int = Field(ge=0, strict=True)
+    avg_order_value_inr: float = Field(gt=0, strict=True)
+    is_high_value_order: bool = Field(strict=True)
 
 
 class Ticket(Payload):
@@ -72,12 +75,15 @@ class Question(Payload):
 
 @app.get("/health")
 def health():
-    return {"status": "ok", "model_version": VERSION}
+    return {"status": "ok", "model_version": VERSION, "monitor": monitor.snapshot()}
 
 
 @app.post("/predict-risk")
 def risk(order: Order):
     score = predict_one(order.model_dump(mode="json"))
+    monitor.order(
+        order.actual_delivery_min - order.promised_eta_min, score >= RISK_THRESHOLD
+    )
     return {
         "probability": score,
         "threshold": RISK_THRESHOLD,
@@ -88,6 +94,7 @@ def risk(order: Order):
 @app.post("/triage")
 def triage(ticket: Ticket):
     category, confidence = classify_ticket(ticket.text)
+    monitor.ticket(category)
     return {"category": category, "confidence": confidence}
 
 
