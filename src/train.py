@@ -31,7 +31,8 @@ from xgboost import XGBClassifier
 
 from src.common import DATA, DOCS, MODELS, SEED, report, table
 from src.risk import design_matrix
-from src.risk_search import NAME as SERVICE, fit_service
+from src.risk_search import NAME as SERVICE
+from src.risk_search import fit_service
 
 CV = StratifiedKFold(n_splits=5, shuffle=True, random_state=SEED)
 SCORING = "roc_auc"

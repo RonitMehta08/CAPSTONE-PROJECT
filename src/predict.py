@@ -48,7 +48,7 @@ def explain_one(order_dict):
     model = load_model()
     x = model_inputs(pd.DataFrame([order_dict]))
     transformed = model[:-1].transform(x)[0]
-    names = model[0].transformers_[0][2]
+    names = model.named_steps["features"].get_feature_names_out()
     terms = {}
     for field, value in zip(names, transformed * model[-1].coef_[0]):
         group = field
@@ -65,6 +65,7 @@ def explain_one(order_dict):
 
 
 def predict_one(order_dict):
+    """Return the positive-class probability under v2's training weights."""
     return float(probabilities(pd.DataFrame([order_dict]))[0])
 
 

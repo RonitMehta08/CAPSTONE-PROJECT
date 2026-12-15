@@ -44,6 +44,7 @@ It misses every request. The majority class can therefore conceal a useless queu
 | Forest           |      0.9444 |   0.2000 | 0.3301 |     0.7353 |      1.0000 |    0.7346 |  0.0151 | 0.2654 | likely           |
 | XGBoost          |      0.6522 |   0.1765 | 0.2778 |     0.7215 |      1.0000 |    0.7164 |  0.0162 | 0.2836 | likely           |
 | Compact logistic |      0.9000 |   0.2118 | 0.3429 |     0.7930 |      0.7832 |    0.7772 |  0.0270 | 0.0060 | limited evidence |
+| Service logistic |      0.7222 |   0.3059 | 0.4298 |     0.8013 |      0.7819 |    0.7807 |  0.0255 | 0.0012 | limited evidence |
 | Tuned forest     |      1.0000 |   0.1765 | 0.3000 |     0.7797 |      0.8138 |    0.7645 |  0.0316 | 0.0493 | limited evidence |
 | Tuned XGBoost    |      0.9474 |   0.2118 | 0.3462 |     0.7974 |      0.8045 |    0.7739 |  0.0297 | 0.0306 | limited evidence |
 
@@ -69,6 +70,7 @@ is fitted separately inside each fold.
 | Forest           |  714 |    1 |   68 |   17 |
 | XGBoost          |  707 |    8 |   70 |   15 |
 | Compact logistic |  713 |    2 |   67 |   18 |
+| Service logistic |  705 |   10 |   59 |   26 |
 | Tuned forest     |  715 |    0 |   70 |   15 |
 | Tuned XGBoost    |  714 |    1 |   67 |   18 |
 
@@ -84,28 +86,32 @@ The forest grid tests every pair of depth and minimum leaf size.
 RandomizedSearchCV samples ten of 72 boosting configurations with seed 42.
 Both searches refit their best estimator on all training rows.
 The highest mean CV AUC selects **Logistic** for v1 among the original three
-baselines and **Compact logistic** across all six candidates for v2. The compact candidate
-was added during a later review. Results for the original models had already
-been published. Only the training folds determined the revised winner.
+baselines and **Service logistic** across all seven candidates for v2. The service
+logistic search used Service, lbfgs, L2 alpha=5, segment scale=0.1, positive weight=2.0. See risk_validation.md for all
+training-only combinations. The first six models had already been published.
+Only the training folds determined the revised winner.
 An independent future cohort would give a stronger estimate of generalisation.
 
 ## What the scores mean for care
 
 ### Training-fold ROC AUC
 
-|   fold |   Logistic |   Forest |   XGBoost |   Compact logistic |   Tuned forest |   Tuned XGBoost |
-|--------|------------|----------|-----------|--------------------|----------------|-----------------|
-|      1 |     0.7836 |   0.7634 |    0.7392 |             0.8059 |         0.7855 |          0.8022 |
-|      2 |     0.7700 |   0.7314 |    0.7068 |             0.7770 |         0.7901 |          0.7829 |
-|      3 |     0.7147 |   0.7225 |    0.7044 |             0.7264 |         0.7098 |          0.7179 |
-|      4 |     0.7821 |   0.7336 |    0.6990 |             0.7865 |         0.7893 |          0.7935 |
-|      5 |     0.7725 |   0.7222 |    0.7325 |             0.7901 |         0.7477 |          0.7731 |
+|   fold |   Logistic |   Forest |   XGBoost |   Compact logistic |   Service logistic |   Tuned forest |   Tuned XGBoost |
+|--------|------------|----------|-----------|--------------------|--------------------|----------------|-----------------|
+|      1 |     0.7836 |   0.7634 |    0.7392 |             0.8059 |             0.8018 |         0.7855 |          0.8022 |
+|      2 |     0.7700 |   0.7314 |    0.7068 |             0.7770 |             0.7783 |         0.7901 |          0.7829 |
+|      3 |     0.7147 |   0.7225 |    0.7044 |             0.7264 |             0.7329 |         0.7098 |          0.7179 |
+|      4 |     0.7821 |   0.7336 |    0.6990 |             0.7865 |             0.8017 |         0.7893 |          0.7935 |
+|      5 |     0.7725 |   0.7222 |    0.7325 |             0.7901 |             0.7888 |         0.7477 |          0.7731 |
 
-The compact model tests one feature-set change at the same L2 strength.
-It uses delay, rating, item count, tenure, payment indicators and segment indicators.
-This reduces redundant duration inputs and omits age, geography and calendar fields.
-Its mean advantage over tuned XGBoost is 0.0033.
-The compact model leads on 3 of five folds. Treat a small lead cautiously.
+The previous compact model used signed delay, rating, item count, tenure, payment
+indicators and segment indicators. The new search allows late-only minutes,
+a large-basket indicator and different penalties on segment effects.
+The service model's mean advantage over compact logistic is
+0.0035.
+It leads on 3 of five folds.
+The separate customer-disjoint check in risk_validation.md repeats the full
+logistic search inside each outer fold to assess sensitivity to selection.
 
 ### Test ranking and probability quality
 
@@ -115,6 +121,7 @@ The compact model leads on 3 of five folds. Treat a small lead cautiously.
 | Forest           |              0.4536 |        0.0768 |
 | XGBoost          |              0.3924 |        0.0834 |
 | Compact logistic |              0.4812 |        0.0731 |
+| Service logistic |              0.4841 |        0.0791 |
 | Tuned forest     |              0.4464 |        0.0782 |
 | Tuned XGBoost    |              0.4750 |        0.0735 |
 
@@ -123,40 +130,38 @@ is the positive fraction (0.1062). Brier score is the mean squared probability
 error, where lower is better. Neither measure changed model selection.
 
 The selected model's test ROC AUC has an approximate 95% percentile interval
-of **0.7421 to 0.8424** from 1,000 stratified bootstrap samples (seed 42).
+of **0.7514 to 0.8478** from 1,000 stratified bootstrap samples (seed 42).
 Each resample keeps 85 positives and 715 negatives.
 This treats orders as independent and holds the model fixed. Repeated customers,
 model selection and future drift introduce uncertainty outside this interval.
 
-### Compact logistic coefficients
+### Service logistic coefficients
 
-| standardised input            |   coefficient |
-|-------------------------------|---------------|
-| delay_min                     |        1.0319 |
-| restaurant_rating             |       -0.4339 |
-| items_count                   |        0.1526 |
-| payment_mode_UPI              |       -0.0989 |
-| customer_tenure_days          |       -0.0685 |
-| segment_Big baskets           |        0.0546 |
-| payment_mode_Cash on Delivery |        0.0507 |
-| payment_mode_Card             |        0.0467 |
-| payment_mode_Wallet           |        0.0399 |
-| segment_Regulars              |       -0.0270 |
-| segment_Newcomers             |       -0.0218 |
+| standardised input   |   coefficient |
+|----------------------|---------------|
+| late_minutes         |        1.0802 |
+| restaurant_rating    |       -0.4508 |
+| segment_Regulars     |       -0.3587 |
+| segment_Big baskets  |        0.3408 |
+| large_basket         |        0.1796 |
+| segment_Newcomers    |        0.1060 |
 
-Coefficients describe changes in predicted log odds per training standard deviation,
-conditional on the other inputs. Payment and segment indicators form groups, so
-changing categories switches two indicators. These associations do not imply causation.
+Coefficients describe changes in weighted log odds per transformed unit.
+After standardisation each segment column is multiplied by 0.1.
+Changing segments switches two indicators. The positive class has weight
+2.0, so its probability output is a weighted score for
+triage and can overstate the actual chance of a refund. A higher recall can
+come with more false alarms and higher Brier error.
 
 
 ## Operating cost
 
 |   threshold |   TN |   FP |   FN |   TP |   precision |   recall |     F1 |   INR |
 |-------------|------|------|------|------|-------------|----------|--------|-------|
-|      0.2000 |  658 |   57 |   51 |   34 |      0.3736 |   0.4000 | 0.3864 |  6975 |
-|      0.3000 |  699 |   16 |   57 |   28 |      0.6364 |   0.3294 | 0.4341 |  7080 |
-|      0.4000 |  712 |    3 |   65 |   20 |      0.8696 |   0.2353 | 0.3704 |  7845 |
-|      0.5000 |  713 |    2 |   67 |   18 |      0.9000 |   0.2118 | 0.3429 |  8070 |
+|      0.2000 |  546 |  169 |   29 |   56 |      0.2489 |   0.6588 | 0.3613 |  6015 |
+|      0.3000 |  643 |   72 |   44 |   41 |      0.3628 |   0.4824 | 0.4141 |  6360 |
+|      0.4000 |  685 |   30 |   56 |   29 |      0.4915 |   0.3412 | 0.4028 |  7170 |
+|      0.5000 |  705 |   10 |   59 |   26 |      0.7222 |   0.3059 | 0.4298 |  7230 |
 
 Each false alarm costs INR 15 and each missed request INR 120.
 **RISK_THRESHOLD = 0.2** minimises cost among these four cutoffs.
@@ -169,11 +174,11 @@ and a fresh time window is needed to estimate future savings.
 |------------------|------|------|------|------|-------------|----------|--------|-------|
 | Tuned XGBoost    |  655 |   60 |   48 |   37 |      0.3814 |   0.4353 | 0.4066 |  6660 |
 | Compact logistic |  658 |   57 |   51 |   34 |      0.3736 |   0.4000 | 0.3864 |  6975 |
+| Service logistic |  546 |  169 |   29 |   56 |      0.2489 |   0.6588 | 0.3613 |  6015 |
 
-The previous v2 used tuned XGBoost. The table above applies the selected
-cutoff to both models for reporting only. The compact model generates fewer
-false alarms but misses more requests. Ranking by training-fold ROC AUC
-does not guarantee lower cost at a particular operating point.
+The previous v2 used compact logistic regression at 0.20. This table applies
+the new cutoff to all three models for reporting only. Ranking by training-fold
+ROC AUC does not guarantee lower cost at a particular operating point.
 
 ## Regularisation and interpretation
 
@@ -225,15 +230,15 @@ can reward continuous noise because it offers many possible split points.
 
 | tier   |   orders |   positives |   flagged |   recall |   precision |    FPR |
 |--------|----------|-------------|-----------|----------|-------------|--------|
-| Metro  |      634 |          67 |    0.1057 |   0.3881 |      0.3881 | 0.0723 |
-| Tier-2 |      166 |          18 |    0.1446 |   0.4444 |      0.3333 | 0.1081 |
+| Metro  |      634 |          67 |    0.2524 |   0.6119 |      0.2562 | 0.2099 |
+| Tier-2 |      166 |          18 |    0.3916 |   0.8333 |      0.2308 | 0.3378 |
 
 | metric    |   absolute gap | within 5 pp   |
 |-----------|----------------|---------------|
-| flagged   |         0.0389 | yes           |
-| recall    |         0.0564 | no            |
-| precision |         0.0547 | no            |
-| FPR       |         0.0358 | yes           |
+| flagged   |         0.1392 | no            |
+| recall    |         0.2214 | no            |
+| precision |         0.0255 | yes           |
+| FPR       |         0.1280 | no            |
 
 Flagged share measures demographic parity. Equalized odds compares recall and
 false positive rate (FPR). Precision separately describes how often a flag is right.
