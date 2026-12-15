@@ -17,13 +17,13 @@ def read_tickets(path=RAW / "tickets.csv"):
 
 
 def audit_orders(df):
-    return dict(
-        shape=df.shape,
-        dtypes=df.dtypes.astype(str),
-        missing=df.isna().sum(),
-        duplicates=int(df.duplicated().sum()),
-        describe=df.describe(include="number"),
-    )
+    return {
+        "shape": df.shape,
+        "dtypes": df.dtypes.astype(str),
+        "missing": df.isna().sum(),
+        "duplicates": int(df.duplicated().sum()),
+        "describe": df.describe(include="number"),
+    }
 
 
 def outliers(series):

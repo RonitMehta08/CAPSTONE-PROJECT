@@ -45,7 +45,7 @@ def segment(orders):
     mapping.to_csv(DATA / "customer_segments.csv", index=False)
     joined.to_csv(DATA / "orders_model.csv", index=False)
     joblib.dump(
-        dict(scaler=scaler, kmeans=chosen, names=names), MODELS / "segmenter.pkl"
+        {"scaler": scaler, "kmeans": chosen, "names": names}, MODELS / "segmenter.pkl"
     )
     scores = pd.DataFrame(results, columns=["K", "inertia", "silhouette"])
     report(

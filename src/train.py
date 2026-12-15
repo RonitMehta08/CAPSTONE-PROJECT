@@ -117,7 +117,15 @@ def counts(y, prob, threshold):
     p, r, f, _ = precision_recall_fscore_support(
         y, flag, average="binary", zero_division=0
     )
-    return dict(TN=tn, FP=fp, FN=fn, TP=tp, precision=p, recall=r, F1=f)
+    return {
+        "TN": tn,
+        "FP": fp,
+        "FN": fn,
+        "TP": tp,
+        "precision": p,
+        "recall": r,
+        "F1": f,
+    }
 
 
 def fairness(x, y, prob, threshold):
@@ -126,15 +134,15 @@ def fairness(x, y, prob, threshold):
         mask = x["city_tier_" + tier].eq(1)
         m = counts(y[mask], prob[mask], threshold)
         rows.append(
-            dict(
-                tier=tier,
-                orders=mask.sum(),
-                positives=y[mask].sum(),
-                flagged=(prob[mask] >= threshold).mean(),
-                recall=m["recall"],
-                precision=m["precision"],
-                FPR=m["FP"] / (m["FP"] + m["TN"]),
-            )
+            {
+                "tier": tier,
+                "orders": mask.sum(),
+                "positives": y[mask].sum(),
+                "flagged": (prob[mask] >= threshold).mean(),
+                "recall": m["recall"],
+                "precision": m["precision"],
+                "FPR": m["FP"] / (m["FP"] + m["TN"]),
+            }
         )
     result = pd.DataFrame(rows)
     gaps = result.iloc[:, 3:].diff().iloc[1].abs()
@@ -249,12 +257,12 @@ def main():
     threshold = costs.loc[costs.INR.idxmin(), "threshold"]
     split = pd.DataFrame(
         [
-            dict(
-                split=name,
-                negative=int((s == 0).sum()),
-                positive=int(s.sum()),
-                rate=s.mean(),
-            )
+            {
+                "split": name,
+                "negative": int((s == 0).sum()),
+                "positive": int(s.sum()),
+                "rate": s.mean(),
+            }
             for name, s in [("train", y), ("test", truth)]
         ]
     )

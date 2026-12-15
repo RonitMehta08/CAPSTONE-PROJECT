@@ -55,9 +55,12 @@ def check_delay_compensation(order_id):
     if "error" in row:
         return row
     delay = row["actual_delivery_min"] - row["promised_eta_min"]
-    return dict(
-        order_id=order_id, delay_min=delay, amount_inr=credit(delay), policy_id="P01"
-    )
+    return {
+        "order_id": order_id,
+        "delay_min": delay,
+        "amount_inr": credit(delay),
+        "policy_id": "P01",
+    }
 
 
 def predict_refund_risk(order_id):
@@ -66,9 +69,11 @@ def predict_refund_risk(order_id):
     if "error" in row:
         return row
     prob = predict_one(row)
-    return dict(
-        probability=prob, threshold=RISK_THRESHOLD, flagged=prob >= RISK_THRESHOLD
-    )
+    return {
+        "probability": prob,
+        "threshold": RISK_THRESHOLD,
+        "flagged": prob >= RISK_THRESHOLD,
+    }
 
 
 def search_policy(query):

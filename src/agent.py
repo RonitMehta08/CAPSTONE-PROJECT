@@ -13,22 +13,24 @@ from src.tools import (
     search_policy,
 )
 
-REFERENCE = re.compile(r"\bORD(?!ers?\b|ered\b|ering\b)[\w-]*\b", re.I)
-LATE = re.compile(r"\b(late|lateness|delay\w*|compensat\w*|wait\w*|overdue)\b", re.I)
+REFERENCE = re.compile(r"\bORD(?!ers?\b|ered\b|ering\b)[\w-]*\b", re.IGNORECASE)
+LATE = re.compile(
+    r"\b(late|lateness|delay\w*|compensat\w*|wait\w*|overdue)\b", re.IGNORECASE
+)
 POLICY = re.compile(
     r"\b(policy|rules?|refund|payment|cancel\w*|promo|cash|gold|fee|credit|missing|quality|account|app)\b",
-    re.I,
+    re.IGNORECASE,
 )
 
 
 def perceive(message):
     ids = REFERENCE.findall(message)
-    return dict(
-        text=message,
-        ids=ids,
-        order_id=ids[-1] if ids else None,
-        category=classify_ticket(message)[0] if message.strip() else None,
-    )
+    return {
+        "text": message,
+        "ids": ids,
+        "order_id": ids[-1] if ids else None,
+        "category": classify_ticket(message)[0] if message.strip() else None,
+    }
 
 
 def reason(request, facts):
@@ -44,12 +46,16 @@ def reason(request, facts):
         oid = facts.get("order_id", None)
     if oid:
         return "order", oid
-    if re.search(r"\b(what did I ask|earlier|previous question)\b", text, re.I):
+    if re.search(
+        r"\b(what did I ask|earlier|previous question)\b", text, re.IGNORECASE
+    ):
         return "recall", None
-    if re.search(r"\b(remind me|what is my name|which order|what city)\b", text, re.I):
+    if re.search(
+        r"\b(remind me|what is my name|which order|what city)\b", text, re.IGNORECASE
+    ):
         return "facts", None
     if (
-        re.match(r"(hi|hello|i am |my name is )\b", text, re.I)
+        re.match(r"(hi|hello|i am |my name is )\b", text, re.IGNORECASE)
         and "?" not in text
         and not POLICY.search(text)
     ):
@@ -69,26 +75,26 @@ def run_agent(message, session):
     def call(tool, thought, **args):
         observation = tool(**args)
         trace.append(
-            dict(
-                thought=thought,
-                action=tool.__name__,
-                action_input=args,
-                observation=observation,
-            )
+            {
+                "thought": thought,
+                "action": tool.__name__,
+                "action_input": args,
+                "observation": observation,
+            }
         )
         return observation
 
     def finish(answer, invalid=False):
         session.reply(answer)
-        return dict(
-            answer=answer,
-            trace=trace,
-            category=request["category"],
-            recalled=recalled,
-            buffer_tokens=tokens(view),
-            dropped=len(view) < len(session.buffer) - 1,
-            invalid=invalid,
-        )
+        return {
+            "answer": answer,
+            "trace": trace,
+            "category": request["category"],
+            "recalled": recalled,
+            "buffer_tokens": tokens(view),
+            "dropped": len(view) < len(session.buffer) - 1,
+            "invalid": invalid,
+        }
 
     chunks = []
     facts = session.facts
@@ -114,7 +120,7 @@ def run_agent(message, session):
         summary = f"{oid} shows {timing}. The wallet credit is INR {amount}."
         if amount:
             summary += " It is added automatically within 24 hours."
-        chunks.append(dict(id=result["policy_id"], text=summary))
+        chunks.append({"id": result["policy_id"], "text": summary})
     elif route in {"recall", "facts", "welcome"}:
         if route == "recall":
             if recalled:
@@ -129,7 +135,7 @@ def run_agent(message, session):
                 f"Name: {facts.get('name', 'unknown')}. City: {facts.get('city', 'unknown')}. "
                 f"Order: {facts.get('order_id', 'unknown')}."
             )
-        chunks.append(dict(id="MEMORY", text=summary))
+        chunks.append({"id": "MEMORY", "text": summary})
     elif route != "policy":
         return finish(route, True)
 

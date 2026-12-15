@@ -14,26 +14,26 @@ STORE = DATA / "policies.json"
 
 
 def section_chunks(text):
-    starts = list(re.finditer(r"^## (P\d{2}) - ", text, re.M))
+    starts = list(re.finditer(r"^## (P\d{2}) - ", text, re.MULTILINE))
     chunks = []
     for i, heading in enumerate(starts):
         start = heading.start()
         end = starts[i + 1].start() if i + 1 < len(starts) else len(text)
         body = text[start:end].rstrip()
         chunks.append(
-            dict(id=heading[1], text=body, start=start, end=start + len(body))
+            {"id": heading[1], "text": body, "start": start, "end": start + len(body)}
         )
     return chunks
 
 
 def fixed_chunks(text, size=200):
     return [
-        dict(
-            id=f"F{i // size + 1:02}",
-            text=text[i : i + size],
-            start=i,
-            end=min(i + size, len(text)),
-        )
+        {
+            "id": f"F{i // size + 1:02}",
+            "text": text[i : i + size],
+            "start": i,
+            "end": min(i + size, len(text)),
+        }
         for i in range(0, len(text), size)
     ]
 
@@ -57,7 +57,7 @@ def read_store():
 
 def rank(vector, store, k):
     hits = [
-        dict(id=c["id"], text=c["text"], score=cosine_sim(vector, c["vector"]))
+        {"id": c["id"], "text": c["text"], "score": cosine_sim(vector, c["vector"])}
         for c in store
     ]
     return sorted(hits, key=lambda h: -h["score"])[:k]

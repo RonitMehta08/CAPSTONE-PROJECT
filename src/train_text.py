@@ -142,7 +142,7 @@ def mistakes(tickets, test, predictions, classes, best):
     rows = []
     for idx, wrong in list(errors.items())[:5]:
         row = tickets.iloc[idx]
-        clauses = re.split(", also ", row.ticket_text, flags=re.I)
+        clauses = re.split(", also ", row.ticket_text, flags=re.IGNORECASE)
         cause = (
             "The extra complaint “"
             + clauses[1].split(",")[0]

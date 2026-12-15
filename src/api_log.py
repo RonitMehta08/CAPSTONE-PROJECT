@@ -48,7 +48,7 @@ def record(records):
             ]
         ],
         "/ask": [
-            dict(session_id="demo", message=m)
+            {"session_id": "demo", "message": m}
             for m in [
                 "My order ORD000266 was very late.",
                 "Will I get any compensation for it?",

@@ -78,15 +78,17 @@ def health():
 @app.post("/predict-risk")
 def risk(order: Order):
     score = predict_one(order.model_dump(mode="json"))
-    return dict(
-        probability=score, threshold=RISK_THRESHOLD, flagged=score >= RISK_THRESHOLD
-    )
+    return {
+        "probability": score,
+        "threshold": RISK_THRESHOLD,
+        "flagged": score >= RISK_THRESHOLD,
+    }
 
 
 @app.post("/triage")
 def triage(ticket: Ticket):
     category, confidence = classify_ticket(ticket.text)
-    return dict(category=category, confidence=confidence)
+    return {"category": category, "confidence": confidence}
 
 
 @app.post("/ask")

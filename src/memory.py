@@ -21,13 +21,13 @@ class Memory:
         self.lock = RLock()
 
     def remember(self, message, order_id=None):
-        self.buffer.append(dict(role="user", text=message))
+        self.buffer.append({"role": "user", "text": message})
         self.vectors.append((message, embed([message])[0]))
         for key, pattern in (
             ("name", r"\b(?:I am|My name is)\s+([A-Za-z'-]+)"),
             ("city", r"\bfrom\s+([A-Za-z'-]+)"),
         ):
-            match = re.search(pattern, message, re.I)
+            match = re.search(pattern, message, re.IGNORECASE)
             if match and match[1].lower() not in {
                 "waiting",
                 "still",
@@ -41,7 +41,7 @@ class Memory:
             self.facts["order_id"] = order_id
 
     def reply(self, answer):
-        self.buffer.append(dict(role="AI", text=answer))
+        self.buffer.append({"role": "AI", "text": answer})
 
     def history_for_prompt(self):
         remaining = MAX_CONTEXT_TOKENS
@@ -58,7 +58,7 @@ class Memory:
             return []
         vector = embed([query])[0]
         hits = [
-            dict(turn=i, text=text, score=cosine_sim(vector, old))
+            {"turn": i, "text": text, "score": cosine_sim(vector, old)}
             for i, (text, old) in enumerate(self.vectors, 1)
         ]
         return sorted(hits, key=lambda hit: -hit["score"])[:k]
