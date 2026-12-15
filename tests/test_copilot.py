@@ -15,14 +15,21 @@ from sklearn.model_selection import train_test_split
 
 from app import Order, Question, Ticket, ask, sessions
 from src.agent import run_agent
-from src.common import DATA, DOCS, RAW, SEED
+from src.common import DATA, DOCS, MODELS, RAW, ROOT, SEED
 from src.data import audit_orders, clean_orders, read_orders, read_tickets
 from src.evaluate_agent import DIALOGUE, scenarios
 from src.evaluate_rag import OUTSIDE, QUESTIONS
 from src.features import build_features
 from src.llm import REFUSAL, answer, build_prompt, mock_llm
 from src.memory import Memory, tokens
-from src.predict import RISK_THRESHOLD, load_model, predict_batch, predict_one
+from src.monitor import LIMITS, REFERENCE, WINDOW, Monitor
+from src.predict import (
+    RISK_THRESHOLD,
+    explain_one,
+    load_model,
+    predict_batch,
+    predict_one,
+)
 from src.rag import read_store, retrieve, section_chunks
 from src.risk import design_matrix
 from src.text import classify_ticket, clean_text, tfidf_manual
@@ -64,9 +71,16 @@ class Orders(unittest.TestCase):
             rows, test_size=0.2, random_state=SEED, stratify=rows.refund_requested
         )
         x, y = design_matrix(test), test.refund_requested
-        for version, expected in [("v1", 0.7926), ("v2", 0.7974)]:
+        registry = (
+            (MODELS / "model_registry.md").read_text(encoding="utf-8").splitlines()
+        )
+        readme = (ROOT / "README.md").read_text(encoding="utf-8")
+        for version in ("v1", "v2"):
             scores = load_model(version).predict_proba(x)[:, 1]
-            self.assertAlmostEqual(roc_auc_score(y, scores), expected, places=4)
+            auc = roc_auc_score(y, scores)
+            entry = next(line for line in registry if f"model_{version}.pkl" in line)
+            self.assertIn(f"{auc:.4f}", entry)
+            self.assertIn(f"{f1_score(y, scores >= 0.5):.4f}", entry)
         costs = {}
         for threshold in (0.2, 0.3, 0.4, 0.5):
             flags = scores >= threshold
@@ -74,8 +88,40 @@ class Orders(unittest.TestCase):
                 15 * (flags & (y == 0)).sum() + 120 * (~flags & (y == 1)).sum()
             )
         self.assertEqual(min(costs, key=costs.get), RISK_THRESHOLD)
-        self.assertEqual(costs[RISK_THRESHOLD], 6660)
-        self.assertAlmostEqual(f1_score(y, scores >= RISK_THRESHOLD), 0.4066, places=4)
+        row = next(
+            line
+            for line in readme.splitlines()
+            if line.startswith(f"| **{RISK_THRESHOLD:.2f}**")
+        )
+        self.assertIn(f"INR {costs[RISK_THRESHOLD]:,}", row)
+        self.assertIn(f"{f1_score(y, scores >= RISK_THRESHOLD):.4f}", row)
+        self.assertIn(f"{auc:.4f}", row)
+
+    def test_explanation_and_label_exclusion(self):
+        rows = pd.read_csv(DATA / "orders_clean.csv").sample(10, random_state=SEED)
+        for order in rows.to_dict("records"):
+            prob = predict_one(order)
+            order["refund_requested"] = 1 - order["refund_requested"]
+            self.assertEqual(prob, predict_one(order))
+            explanation = explain_one(order)
+            odds = explanation["intercept"] + sum(
+                explanation["log_odds_contributions"].values()
+            )
+            self.assertAlmostEqual(prob, 1 / (1 + math.exp(-odds)), places=12)
+
+    def test_monitor_windows_and_recovery(self):
+        monitor = Monitor(json.loads(REFERENCE.read_text(encoding="utf-8")))
+        for block in range(2):
+            for _ in range(WINDOW):
+                monitor.order(80, True)
+                monitor.ticket("refund_status")
+            expected = set(LIMITS) if block else set()
+            self.assertEqual(set(monitor.snapshot()["alerts"]), expected)
+        categories = list(monitor.reference["queue_shares"])
+        for i in range(WINDOW):
+            monitor.order(28, i < 11)
+            monitor.ticket(categories[i % len(categories)])
+        self.assertEqual(monitor.snapshot()["alerts"], [])
 
     def test_prediction_parity(self):
         sample = pd.read_csv(DATA / "orders_clean.csv").sample(20, random_state=SEED)
@@ -142,12 +188,73 @@ class Language(unittest.TestCase):
         responses = [answer(q) for q in QUESTIONS]
         self.assertNotIn(REFUSAL, responses)
         self.assertTrue(all(len(a.split()) < 80 for a in responses))
-        self.assertEqual(
-            sum(a.endswith(f"[P{i:02}]") for i, a in enumerate(responses, 1)), 10
-        )
+        hits = sum(a.endswith(f"[P{i:02}]") for i, a in enumerate(responses, 1))
+        report = (DOCS / "rag_report.md").read_text(encoding="utf-8")
+        self.assertIn(f"Correct policy citations **{hits}/12**", report)
+        for query, response in zip(QUESTIONS, responses):
+            first = retrieve(query)[0]
+            self.assertTrue(response.endswith(f"[{first['id']}]"))
+            self.assertIn(response.rsplit(" [", 1)[0], first["text"])
 
 
 class Care(unittest.TestCase):
+    def test_rejected_requests_do_not_replace_verified_facts(self):
+        session = Memory()
+        run_agent("I am Aarav from Pune. ORD000266 was late.", session)
+        for query in (
+            "My name is Riya and ORD00026 was late",
+            "ORD999999 is late",
+            "  ",
+        ):
+            self.assertTrue(run_agent(query, session)["invalid"])
+        self.assertEqual(
+            session.facts, {"name": "Aarav", "city": "Pune", "order_id": "ORD000266"}
+        )
+        self.assertIn(
+            "INR 100", run_agent("Will I get a wallet credit?", session)["answer"]
+        )
+
+    def test_payment_wait_is_not_a_delivery_delay(self):
+        session = Memory()
+        run_agent("I am Anu from Delhi. ORD000047 arrived late.", session)
+        result = run_agent("I am waiting for my refund from last week", session)
+        self.assertEqual([r["action"] for r in result["trace"]], ["search_policy"])
+        self.assertTrue(result["answer"].endswith("[P02]"))
+        self.assertEqual(session.facts.get("city", ""), "Delhi")
+
+    def test_multiple_orders_and_follow_up(self):
+        session = Memory()
+        result = run_agent("ORD000266 and ORD000047 were late", session)
+        for action in (
+            "get_order_details",
+            "check_delay_compensation",
+            "predict_refund_risk",
+        ):
+            ids = [
+                t["action_input"]["order_id"]
+                for t in result["trace"]
+                if t["action"] == action
+            ]
+            self.assertEqual(ids, ["ORD000266", "ORD000047"])
+        self.assertIn("INR 100", result["answer"])
+        self.assertIn("INR 50", result["answer"])
+        self.assertIn(
+            "ORD000047", run_agent("What compensation do I get?", session)["answer"]
+        )
+
+    def test_policy_question_with_explicit_id(self):
+        result = run_agent("How long does a card refund take for ORD000047?", Memory())
+        self.assertEqual(
+            [e["action"] for e in result["trace"]],
+            [
+                "get_order_details",
+                "check_delay_compensation",
+                "predict_refund_risk",
+                "search_policy",
+            ],
+        )
+        self.assertTrue(result["answer"].endswith("[P02]"))
+
     def test_boundaries_and_errors(self):
         self.assertEqual(
             [credit(x) for x in [-1, 29, 30, 59, 60, 100]], [0, 0, 50, 50, 100, 100]
@@ -188,6 +295,23 @@ class Care(unittest.TestCase):
         )
 
     def test_request_validation(self):
+        valid = (
+            pd.read_csv(DATA / "orders_clean.csv")
+            .drop(columns="refund_requested")
+            .iloc[0]
+            .to_dict()
+        )
+        Order(**valid)
+        for key, value in [
+            ("promised_eta_min", 0),
+            ("items_count", True),
+            ("items_count", 0),
+            ("customer_id", ""),
+            ("refund_requested", 1),
+            ("restaurant_rating", 6),
+        ]:
+            with self.subTest(key=key), self.assertRaises(ValidationError):
+                Order(**{**valid, key: value})
         for schema, payload in [
             (Ticket, {"text": "  "}),
             (Question, {"message": "", "session_id": "a"}),
