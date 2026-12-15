@@ -12,6 +12,12 @@ DOCS = ROOT / "docs"
 SEED = 42
 
 
+def prepare_outputs():
+    """Support a clean rebuild after removing generated files and directories."""
+    for path in (DATA, MODELS, DOCS):
+        path.mkdir(parents=True, exist_ok=True)
+
+
 def table(frame, digits=4):
     return tabulate(
         frame.itertuples(index=False, name=None),

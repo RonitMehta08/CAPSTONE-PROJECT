@@ -5,7 +5,7 @@ import platform
 import numpy as np
 import pandas as pd
 
-from src.common import DATA, DOCS, RAW, report, table
+from src.common import DATA, DOCS, RAW, prepare_outputs, report, table
 
 
 def read_orders(path=RAW / "orders.csv"):
@@ -91,6 +91,7 @@ generator, so group differences alone cannot isolate a payment or city effect.
 
 
 def main():
+    prepare_outputs()
     raw = read_orders()
     audit = audit_orders(raw)
     unique = raw.drop_duplicates()
