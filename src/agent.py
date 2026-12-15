@@ -13,7 +13,9 @@ from src.tools import (
     search_policy,
 )
 
-REFERENCE = re.compile(r"\bORD(?!ers?\b|ered\b|ering\b)[\w-]*\b", re.IGNORECASE)
+REFERENCE = re.compile(
+    r"\b(?:ORD(?!ERS?\b|ERED\b|ERING\b)[\w-]*|(?i:ord)(?=[-\d_])[\w-]*)\b"
+)
 LATE = re.compile(
     r"\b(late|lateness|delay\w*|compensat\w*|wait\w*|overdue)\b", re.IGNORECASE
 )
@@ -139,7 +141,12 @@ def run_agent(message, session):
     elif route != "policy":
         return finish(route, True)
 
-    if route == "policy" or (route == "order" and POLICY.search(message)):
+    topical = POLICY.search(message) or (
+        request["category"] != "late_delivery"
+        and "?" in message
+        and not LATE.search(message)
+    )
+    if route == "policy" or (route == "order" and topical):
         hits = call(
             search_policy,
             f"Search the handbook for this {request['category']} ticket.",

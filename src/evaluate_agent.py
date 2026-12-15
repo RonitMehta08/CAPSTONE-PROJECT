@@ -104,7 +104,7 @@ def main():
 |---|---|
 | Empty, malformed reference or multiple different IDs | Ask for one valid request, no tools |
 | Explicit ID in any queue, or a delay or compensation follow-up with a saved ID | get_order_details first. Stop immediately on an unknown order. Otherwise check_delay_compensation then predict_refund_risk |
-| Order with a policy topic | Also search_policy. For delay use P01 first, otherwise prioritise the matching section |
+| Order with a policy term, or a non-delay question routed outside late_delivery | Also search_policy. For delay use P01 first, otherwise prioritise the matching section |
 | Earlier-question request | Retrieve the closest prior user turn as MEMORY |
 | Fact request or greeting | Use remembered details as MEMORY |
 | Other requests | Search the handbook with the raw query, logging the predicted queue. Refuse below the Part D cutoff |
